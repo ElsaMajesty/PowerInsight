@@ -48,7 +48,8 @@ React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulate
 │       ├── mock/         与契约一致的静态数据
 │       └── screens/      五个页面
 ├── ctcp/                 Node-RED 后端
-│   └── flows/            powerinsight-flows.json（可直接导入）
+│   └── flows/            powerinsight-flows.json（设备与电价主流程）
+│                         pi-analytics-flows.json（地图/供需两个只读接口）
 ├── data-platform/        数据侧公共能力
 │   ├── crawler/          灵狐平台采集（现货、供需、机组、预测、用电）
 │   ├── synth/            曲线形态与补数构造
@@ -83,9 +84,11 @@ npx node-red@4.1.15
 curl http://127.0.0.1:1880/api/health
 ```
 
+地图、供需两个接口不涉及设备状态，单独放在 `ctcp/flows/pi-analytics-flows.json`，需要时一并导入。它们读的是导出快照，把 `PI_DATA_DIR` 指到 `map_nodes.json` / `supply_overview.json` 所在目录即可（默认 `/data/powerinsight`）。
+
 联调：手机与电脑连同一个 Wi-Fi，把 `cpd/src/api/client.js` 里的 `BASE_URL` 改成电脑的局域网 IPv4，`USE_MOCK` 改为 `false`。
 
-数据侧：
+数据侧采集：
 
 ```bash
 cd data-platform
@@ -94,6 +97,19 @@ cp .env.example .env        # 填平台 token
 python -m crawler.spot --start 2026-11-01 --end 2026-11-30
 python -m quality.audit --root /path/to/datasets_四类
 ```
+
+数据侧导出（把共享盘数据变成 App 能用的接口 JSON）：
+
+```bash
+ROOT=/path/to/datasets_四类
+python modules/01-map/src/export_nodes.py           --date 2026-11-30 --root $ROOT/01_地图 --out map_nodes.json
+python modules/02-spot-price/src/export_price_series.py --date 2026-11-30 --root $ROOT/02_实时电价 --out price_series.json
+python modules/03-supply-demand/src/export_supply.py   --date 2026-11-30 --root $ROOT/03_供需 --out supply_overview.json
+python modules/03-supply-demand/src/export_summary.py  --date 2026-11-30 --supply-root $ROOT/03_供需 \
+       --price-root $ROOT/02_实时电价 --out summary.json
+```
+
+预测链路（特征 → 训练 → 外推 → 导出），见 `modules/04-forecast/README.md`。
 
 ## 数据说明
 
