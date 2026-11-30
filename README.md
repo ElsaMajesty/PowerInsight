@@ -1,136 +1,122 @@
 # PowerInsight
 
-互联产品（Connected Product）项目
+面向陕西省电力市场的移动端互联产品。App 展示机组分布、实时电价、供需与电价预测，并远程控制一套模拟储能单元：低价时段充电、高价时段放电。
 
-> 产品创意：面向高耗能工商业与家庭用户的 **“电价看板 + 储能智控”互联应用**。App 看电价与预测，并把储能设备的充放策略真正下发给设备。
+课程：A Connected Product（CPD + CTCP 联合项目）。同一小组、同一套交付物，两门课共同评分。
 
----
-
-## 一、产品四个问题（M1 已提交内容）
-
-**1. What is the product & who is it for？**
-PowerInsight 是一个“电价感知型储能控制”互联产品，目标用户是 **工商业用电大户**（峰谷价差敏感、有储能/可调负荷）与 **关注电价的家庭用户**。
-
-**2. What can the device do？**
-设备为 **模拟储能单元（simulated hardware）**：开/关机、充/放/待机/自动四种模式、额定功率 3 kW、容量 10 kWh、SOC 0–100%、按价格阈值自动充放。全部状态存在 Node-RED 流上下文，不依赖开发板。
-
-**3. What information is shown on the App？**
-实时电价（日前/实时、96 点）、日峰谷与价差、未来多日电价预测与置信区间、供需概览（负荷/风光/竞价空间）、设备状态（电源、模式、SOC、当前功率）、指令历史。
-
-**4. What action can the user perform from the App？**
-开/关设备、切换模式、设置自动充放价格阈值、一键“按预测低价时段充电”。
-
----
-
-## 二、系统架构
-```
-React Native App (CPD)
-        │  HTTP GET / POST  (JSON，契约固定)
-        ▼
-Node-RED 4.1.15 (CTCP)  ──►  流上下文保存设备状态
-        │                        │
-        │                        └──► Simulated Hardware（状态机）
-        ▼
-Python 预计算层（可选）  ──►  电价 / 预测 / 供需 JSON
-```
-
-- App 与 Node-RED 必须同一局域网，App 访问 `http://<电脑IPv4>:1880`
-- 接口定义见 **docs/01-数据契约.md**，字段定稿后不得改动
-- 硬件为 simulated：无需实物接线，全部状态在 Node-RED 上下文变量里
-
----
-
-## 三、里程碑与当前进度
-
-| 节点 | 日期 | 状态 | 交付 |
-| --- | --- | --- | --- |
-| M1 组队 + 产品创意 | 11/25 | ✅ 已交 | 名单 + 2–3 页 idea |
-| M2 原型 + 数据契约 + Mock | 11/26 | ✅ 已完成 | 契约文档 + mock JSON |
-| W6 Node-RED 接口调通 | 11/30 – 12/03 | 🔄 进行中 | ctcp/flows 六个接口、浏览器单个调通 |
-| W7 全链路联调 | 12/07 – 12/10 | ⏳ | App 真实对接 Node-RED |
-| M3 最终提交 | 12/13 | ⏳ | App 源码 + PPT + Poster + flows.json |
-| 现场演示 | 12/14 / 12/17 | ⏳ | 全链路跑通 + 全员可解释代码 |
-
-明细：**docs/02-里程碑与提交清单.md**
-
----
-
-## 四、仓库结构
+## 系统结构
 
 ```
-PowerInsight/
-├── cpd/                      # React Native App（CPD 交付物）
-│   ├── App.js
-│   ├── package.json
+React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulated Storage
+   (cpd/)                          (ctcp/)              3 kW / 10 kWh
+        ▲                              │
+        └──── GET 读状态 / POST 下发 ────┘
+                                       │
+                              数据由 data-platform/ 产出
+                              (采集 → 构造 → 特征 → 预测 → 导出)
+```
+
+设备为软件模拟：全部状态保存在 Node-RED 的 flow context，不接开发板。通信只用 HTTP GET/POST。
+
+## 产品问答（M1 四问）
+
+**1. 产品是什么、给谁用**
+
+一个把陕西电力现货行情和储能调度放在同一块手机屏幕上的工具。目标用户是有储能或可调负荷的工商业用电户——他们关心两件事：现在电价多少、什么时候该充什么时候该放。
+
+**2. 设备能做什么**
+
+模拟储能单元：开关机、充/放/待机/自动四种模式、按电价阈值自动充放、SOC 与功率上报。额定 3 kW / 10 kWh，SOC 范围 0–100%。
+
+**3. App 展示什么**
+
+机组分布与节点电价地图、96 点现货电价曲线（日前/实时）、供需平衡（负荷、风光水、竞价空间）、未来 1–4 天电价预测及区间、储能设备的 SOC/模式/功率/指令历史。
+
+**4. App 能做什么**
+
+下发四类控制指令（开关、模式、阈值、一键低价充电），并轮询刷新设备状态。所有控制走 POST，返回更新后的完整设备对象。
+
+## 目录
+
+```
+.
+├── cpd/                  React Native App（Expo）
+│   ├── App.js            底部导航：地图 / 电价 / 供需 / 预测 / 设备
 │   └── src/
-│       ├── api/              # HTTP 封装，唯一网络出口
-│       ├── mock/             # 契约一致的静态 mock JSON
-│       ├── components/       # 图表、卡片、设备控件
-│       ├── screens/          # 首页 / 电价 / 预测 / 设备
-│       └── theme.js
-├── ctcp/                     # Node-RED 后端（CTCP 交付物）
-│   ├── README.md             # 版本、部署、上下文存储、局域网说明
-│   └── flows/
-│       ├── powerinsight-flows.json   # 导入即用，含 6 个接口
-│       └── README.md
-├── docs/                     # 契约、分工、时间线、答辩材料
-├── poster/                   # 海报文案与框图规格
-├── slides/                   # PPT 强制板块大纲
-├── analytics/                # 数据分析与预计算（可选层）
-├── assets/
-└── requirements.txt          # 分析层依赖
+│       ├── api/          client.js（BASE_URL、USE_MOCK）、endpoints.js
+│       ├── components/   自绘折线图、指标卡
+│       ├── mock/         与契约一致的静态数据
+│       └── screens/      五个页面
+├── ctcp/                 Node-RED 后端
+│   └── flows/            powerinsight-flows.json（可直接导入）
+├── data-platform/        数据侧公共能力
+│   ├── crawler/          灵狐平台采集（现货、供需、机组、预测、用电）
+│   ├── synth/            曲线形态与补数构造
+│   └── quality/          数据自洽审计
+├── modules/              四个业务板块，组内分工单位
+│   ├── 01-map/           机组分布、节点电价地图
+│   ├── 02-spot-price/    现货出清、价差、峰谷统计
+│   ├── 03-supply-demand/ 供需平衡、断面阻塞、气象、煤价、用电
+│   └── 04-forecast/      特征工程、模型训练、预测导出
+├── docs/                 契约、分工、里程碑、数据字典、答辩准备
+├── poster/               海报规格
+└── slides/               汇报 PPT 大纲
 ```
 
----
+数据文件不入库（单类就有几十万个小 JSON，几百 GB）。仓库只保留采集、构造、计算、预测的代码与字段说明，数据放在组内共享盘。
 
-## 五、快速开始
+## 快速开始
 
-**CTCP：跑 Node-RED**
+App：
+
 ```bash
-npx -y node-red@4.1.15           # 固定版本，不能换
-# 导入 ctcp/flows/powerinsight-flows.json → Deploy
-# 验证：http://127.0.0.1:1880/api/health
+cd cpd
+npm install
+npm start          # Expo Go 扫码，或按 i / a 进模拟器
 ```
 
-**CPD：跑 App**
+后端：
+
 ```bash
-cd cpd && npm install && npm start
+npx node-red@4.1.15
+# 浏览器打开 http://127.0.0.1:1880，菜单 → 导入 → 选 ctcp/flows/powerinsight-flows.json → Deploy
+curl http://127.0.0.1:1880/api/health
 ```
-把 `src/api/client.js` 里的 `BASE_URL` 改成电脑 IPv4，手机与电脑同一 Wi-Fi。
 
-**分析层（可选）**
+联调：手机与电脑连同一个 Wi-Fi，把 `cpd/src/api/client.js` 里的 `BASE_URL` 改成电脑的局域网 IPv4，`USE_MOCK` 改为 `false`。
+
+数据侧：
+
 ```bash
-conda create -n power_dashboard python=3.10 -y && conda activate power_dashboard
-pip install -r requirements.txt && streamlit run analytics/main.py
+cd data-platform
+pip install -r requirements.txt
+cp .env.example .env        # 填平台 token
+python -m crawler.spot --start 2026-11-01 --end 2026-11-30
+python -m quality.audit --root /path/to/datasets_四类
 ```
 
----
+## 数据说明
 
-## 六、分工（6 人）
+- 来源：灵狐售电系统（business.spiritfox.cn）陕西省市场，接口按平台前端请求还原，采集脚本在 `data-platform/crawler/`。
+- 覆盖：2020-01-01 ~ 2026-12-31，日粒度 + 24/96 点。
+- 平台只提供未来 4 天的预测窗口，长周期数据由 `synth/` 按平台口径补齐，电价预测由 `modules/04-forecast/` 的模型生成。
+- 全部数据只用于课程联调与界面验证，不作为交易依据，也不对外分发。
+- 每个 JSON 顶层 `{code, msg, data, meta}`，`meta` 标注省份、板块、模块、单位、粒度、日期、数据性质。
 
-| 成员 | 团组 | 负责 |
-| --- | --- | --- |
-| M1 / M2 | CPD | App 框架、首页、电价图表、导航 |
-| M3 / M4 | CPD | 设备控制页、预测页、交互与真机调试 |
-| M5 | CTCP | Node-RED flows、API、上下文状态、flows 导出 |
-| M6 | CTCP | 模拟硬件状态机、预计算数据源、部署与网络 |
-| M7（6 人时合并） | 交付 | Poster、PPT、演示脚本、契约维护 |
+字段与目录的完整说明见 `docs/03-数据字典.md`。
 
-详情：**docs/00-团队分工.md**
+## 协作约定
 
----
+- 分支：`main` 只放可运行版本；每个人在 `feat/<板块>` 上开发，PR 合并。
+- 接口字段以 `docs/01-数据契约.md` 为准。改字段必须同时改契约、mock、flows 三处，并在群里说一声。
+- 提交信息用 `feat(cpd): ...` / `fix(ctcp): ...` / `docs: ...`。
+- 不提交：数据文件、`.env`、`node_modules/`、日志。
 
-## 七、客观要求
+## 红线
 
-1. Node-RED 版本不是 4.1.15
-2. App 与后端 JSON 字段要一致
-3. 只能读状态、不能下发控制（单向通信）
-4. 现场演示
-5. 最终交付缺 Poster 或缺 flows.json
-6. 组员答讲解自己模块的代码逻辑
-
-自查清单：**docs/05-联调与演示Checklist.md**
-
-## License
-
-MIT，见 LICENSE。
+1. 通信只用 HTTP GET/POST，不引入 MQTT。
+2. Node-RED 固定 4.1.15，不用其他版本。
+3. App 必须既能读状态、也能下发指令，且不得用网页替代 App。
+4. 两侧 JSON 字段必须一致，改一处就要改三处。
+5. 最终交付：App 源码 + PPT + Poster + flows.json，缺一不可。
+6. 每个人都要能讲清全链路，不只自己那一段。
