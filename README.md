@@ -1,6 +1,6 @@
 # PowerInsight
 
-互联产品（Connected Product）课程项目 —— CPD + CTCP 联合小组作业。
+互联产品（Connected Product）项目
 
 > 产品创意：面向高耗能工商业与家庭用户的 **“电价看板 + 储能智控”互联应用**。App 看电价与预测，并把储能设备的充放策略真正下发给设备。
 
@@ -22,8 +22,7 @@ PowerInsight 是一个“电价感知型储能控制”互联产品，目标用�
 
 ---
 
-## 二、系统架构（老师现场看的就是这条链路）
-
+## 二、系统架构
 ```
 React Native App (CPD)
         │  HTTP GET / POST  (JSON，契约固定)
@@ -121,14 +120,14 @@ pip install -r requirements.txt && streamlit run analytics/main.py
 
 ---
 
-## 七、红线（会直接扣分）
+## 七、客观要求
 
 1. Node-RED 版本不是 4.1.15
-2. App 与后端 JSON 字段不一致（契约漂移）
+2. App 与后端 JSON 字段要一致
 3. 只能读状态、不能下发控制（单向通信）
-4. 现场演示连不上后端（网络未准备）
+4. 现场演示
 5. 最终交付缺 Poster 或缺 flows.json
-6. 组员答不上不属于自己模块的代码逻辑
+6. 组员答讲解自己模块的代码逻辑
 
 自查清单：**docs/05-联调与演示Checklist.md**
 
