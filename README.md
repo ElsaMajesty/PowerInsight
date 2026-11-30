@@ -12,13 +12,13 @@
 PowerInsight 是一个“电价感知型储能控制”互联产品，目标用户是 **工商业用电大户**（峰谷价差敏感、有储能/可调负荷）与 **关注电价的家庭用户**。
 
 **2. What can the device do？**
-设备为 **模拟储能单元（simulated hardware）**：开/关机、充/放/待机/自动四种模式、额定功率 3 kW、容量 10 kWh、SOC 0-100%、按价格阈值自动充放。全部状态存在 Node-RED 流上下文，不依赖开发板。
+设备为 **模拟储能单元（simulated hardware）**：开/关机、充/放/待机/自动四种模式、额定功率 3 kW、容量 10 kWh、SOC 0–100%、按价格阈值自动充放。全部状态存在 Node-RED 流上下文，不依赖开发板。
 
 **3. What information is shown on the App？**
 实时电价（日前/实时、96 点）、日峰谷与价差、未来多日电价预测与置信区间、供需概览（负荷/风光/竞价空间）、设备状态（电源、模式、SOC、当前功率）、指令历史。
 
 **4. What action can the user perform from the App？**
-开/关设备、切换模式（充/放/待机/自动）、设置自动充放价格阈值、一键“按预测低价时段充电”。
+开/关设备、切换模式、设置自动充放价格阈值、一键“按预测低价时段充电”。
 
 ---
 
@@ -36,7 +36,7 @@ Python 预计算层（可选）  ──►  电价 / 预测 / 供需 JSON
 ```
 
 - App 与 Node-RED 必须同一局域网，App 访问 `http://<电脑IPv4>:1880`
-- 接口定义见 **[`docs/01-数据契约.md`](docs/01-数据契约.md)**，字段定稿后不得改动
+- 接口定义见 **docs/01-数据契约.md**，字段定稿后不得改动
 - 硬件为 simulated：无需实物接线，全部状态在 Node-RED 上下文变量里
 
 ---
@@ -45,12 +45,14 @@ Python 预计算层（可选）  ──►  电价 / 预测 / 供需 JSON
 
 | 节点 | 日期 | 状态 | 交付 |
 | --- | --- | --- | --- |
-| M1 组队 + 产品创意 | 11/25 | ✅ 已交 | 名单 + 2-3 页 idea |
+| M1 组队 + 产品创意 | 11/25 | ✅ 已交 | 名单 + 2–3 页 idea |
 | M2 原型 + 数据契约 + Mock | 11/26 | ✅ 已完成 | 契约文档 + mock JSON |
-| W6 Node-RED 接口调通 | 11/30 – 12/03 | 🔄 进行中 | `ctcp/flows/` 六个接口、浏览器单个调通 |
+| W6 Node-RED 接口调通 | 11/30 – 12/03 | 🔄 进行中 | ctcp/flows 六个接口、浏览器单个调通 |
 | W7 全链路联调 | 12/07 – 12/10 | ⏳ | App 真实对接 Node-RED |
 | M3 最终提交 | 12/13 | ⏳ | App 源码 + PPT + Poster + flows.json |
-| 现场演示 | 12/14 08:00–12:00 / 12/17 14:00–18:00 | ⏳ | 全链路现场跑通 + 全员可解释代码 |
+| 现场演示 | 12/14 / 12/17 | ⏳ | 全链路跑通 + 全员可解释代码 |
+
+明细：**docs/02-里程碑与提交清单.md**
 
 ---
 
@@ -115,7 +117,7 @@ pip install -r requirements.txt && streamlit run analytics/main.py
 | M6 | CTCP | 模拟硬件状态机、预计算数据源、部署与网络 |
 | M7（6 人时合并） | 交付 | Poster、PPT、演示脚本、契约维护 |
 
-详情：**[`docs/00-团队分工.md`](docs/00-团队分工.md)**
+详情：**docs/00-团队分工.md**
 
 ---
 
@@ -128,8 +130,8 @@ pip install -r requirements.txt && streamlit run analytics/main.py
 5. 最终交付缺 Poster 或缺 flows.json
 6. 组员答不上不属于自己模块的代码逻辑
 
-自查清单：**[`docs/05-联调与演示Checklist.md`](docs/05-联调与演示Checklist.md)**
+自查清单：**docs/05-联调与演示Checklist.md**
 
 ## License
 
-MIT，见 [LICENSE](LICENSE)。
+MIT，见 LICENSE。
