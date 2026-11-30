@@ -1,0 +1,15 @@
+{
+  "result": "ok",
+  "date": "2026-12-03",
+  "loadMw": 24350.0,
+  "loadPeakMw": 26800.0,
+  "loadPeakPoint": 47,
+  "loadValleyMw": 19800.0,
+  "windMw": 4210.0,
+  "solarMw": 3760.0,
+  "bidSpaceMw": 15600.0,
+  "priceAvg": 318.6,
+  "priceMax": 690.2,
+  "priceMin": 86.4,
+  "updatedAt": "2026-12-03T10:00:00+08:00"
+}
