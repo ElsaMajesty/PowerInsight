@@ -1,13 +1,17 @@
+# ---- Node / React Native (cpd) ----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.expo/
+web-build/
+
 # ---- Python ----
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
 .Python
 build/
 dist/
 *.egg-info/
-.eggs/
 
 # ---- 虚拟环境 ----
 .venv/
@@ -18,14 +22,9 @@ env/
 data/raw/
 data/processed/
 data/snapshot/
-*.csv
-*.parquet
-*.xlsx
-*.feather
 
 # ---- 模型产物 ----
 model/*.pkl
-model/*.txt
 model/*.joblib
 model/checkpoints/
 model/runs/
