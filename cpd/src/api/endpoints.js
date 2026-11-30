@@ -1,5 +1,5 @@
-// 接口层：与 docs/01-数据契约.md 一一对应（负责人：M1）
-// 页面只调用这些函数，不要自己拼 URL。
+// 接口层：与 docs/01-数据契约.md 一一对应
+// 页面只调用这里的函数，不要自己拼 URL、不要自己解析字段。
 
 import { get, post, USE_MOCK } from './client';
 
@@ -10,6 +10,8 @@ import mockSeries from '../mock/price_series.json';
 import mockForecast from '../mock/price_forecast.json';
 import mockSummary from '../mock/summary.json';
 import mockLog from '../mock/device_log.json';
+import mockMap from '../mock/map_nodes.json';
+import mockSupply from '../mock/supply_overview.json';
 
 const delay = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 
@@ -43,16 +45,28 @@ export function fetchForecast(horizonDays = 3, points = 96) {
   return get('/api/price/forecast', { horizonDays, points });
 }
 
-// 6. 供需概览
-export function fetchSummary() {
+// 6. 当日概览
+export function fetchSummary(date) {
   if (USE_MOCK) return delay().then(() => mockSummary);
-  return get('/api/summary');
+  return get('/api/summary', { date });
 }
 
 // 7. 指令历史
 export function fetchCommandLog(limit = 20) {
   if (USE_MOCK) return delay().then(() => mockLog);
   return get('/api/device/log', { limit });
+}
+
+// 8. 节点电价（地图页）
+export function fetchMapNodes(date, priceType = 'da') {
+  if (USE_MOCK) return delay().then(() => mockMap);
+  return get('/api/map/nodes', { date, type: priceType });
+}
+
+// 9. 供需概览（供需页）
+export function fetchSupplyOverview(date, points = 96) {
+  if (USE_MOCK) return delay().then(() => mockSupply);
+  return get('/api/supply/overview', { date, points });
 }
 
 export const today = () => new Date().toISOString().slice(0, 10);

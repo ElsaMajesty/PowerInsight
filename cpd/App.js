@@ -1,12 +1,14 @@
-// App 入口 + 导航（负责人：M1 / M4）
-// 四个 Tab：首页 / 电价 / 预测 / 设备
+// App 入口 + 导航
+// 五个 Tab：地图 / 电价 / 供需 / 预测 / 设备
+// 前四个对应四类数据板块，设备页是唯一发 POST 的页面。
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 
-import HomeScreen from './src/screens/HomeScreen';
+import MapScreen from './src/screens/MapScreen';
 import PriceScreen from './src/screens/PriceScreen';
+import SupplyScreen from './src/screens/SupplyScreen';
 import ForecastScreen from './src/screens/ForecastScreen';
 import DeviceScreen from './src/screens/DeviceScreen';
 import { appConfig } from './src/theme';
@@ -26,8 +28,9 @@ export default function App() {
           tabBarInactiveTintColor: colors.muted,
         }}
       >
-        <Tab.Screen name="首页" component={HomeScreen} />
+        <Tab.Screen name="地图" component={MapScreen} />
         <Tab.Screen name="电价" component={PriceScreen} />
+        <Tab.Screen name="供需" component={SupplyScreen} />
         <Tab.Screen name="预测" component={ForecastScreen} />
         <Tab.Screen name="设备" component={DeviceScreen} />
       </Tab.Navigator>
