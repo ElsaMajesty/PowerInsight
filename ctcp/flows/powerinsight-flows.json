@@ -1,322 +1,836 @@
 [
-    {
-        "id": "d0d0d0d0d0d0d0d1",
-        "type": "tab",
-        "label": "PowerInsight API",
-        "disabled": false,
-        "info": "CPD+CTCP 互联产品课程项目：六个 HTTP 接口 + 模拟硬件状态机"
-    },
-    {
-        "id": "e0e0e0e0e0e0e001",
-        "type": "inject",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "启动初始化设备状态",
-        "props": [{ "p": "payload" }],
-        "repeat": "",
-        "crontab": "",
-        "once": true,
-        "onceDelay": 0.1,
-        "topic": "",
-        "payload": "",
-        "payloadType": "date",
-        "x": 180,
-        "y": 80,
-        "wires": [["e0e0e0e0e0e0e002"]]
-    },
-    {
-        "id": "e0e0e0e0e0e0e002",
-        "type": "function",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "init device state",
-        "func": "const now=new Date().toISOString();\nif(!flow.get('device')){\n  flow.set('device',{deviceId:'PI-STORAGE-001',name:'模拟储能单元',hardwareType:'simulated',online:true,power:'on',mode:'auto',soc:62.5,capacityKwh:10.0,ratedPowerKw:3.0,currentPowerKw:0,gridPrice:312.4,thresholds:{chargeBelowPrice:200,dischargeAbovePrice:500},updatedAt:now});\n  flow.set('logs',[]);\n  flow.set('logSeq',0);\n}\nnode.status({fill:'green',shape:'dot',text:'状态已初始化'});\nreturn null;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 400,
-        "y": 80,
-        "wires": [[]]
-    },
-    {
-        "id": "a100000000000001",
-        "type": "http in",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "GET /api/health",
-        "url": "/api/health",
-        "method": "get",
-        "upload": false,
-        "swaggerDoc": "",
-        "x": 160,
-        "y": 160,
-        "wires": [["b100000000000001"]]
-    },
-    {
-        "id": "b100000000000001",
-        "type": "function",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "health payload",
-        "func": "msg.headers={'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*'};\nmsg.statusCode=200;\nmsg.payload={result:'ok',serverTime:new Date().toISOString(),version:'1.0',nodeRedVersion:'4.1.15'};\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 400,
-        "y": 160,
-        "wires": [["c100000000000001"]]
-    },
-    {
-        "id": "c100000000000001",
-        "type": "http response",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "",
-        "statusCode": "",
-        "headers": {},
-        "x": 620,
-        "y": 160,
-        "wires": []
-    },
-    {
-        "id": "a100000000000002",
-        "type": "http in",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "GET /api/device/status",
-        "url": "/api/device/status",
-        "method": "get",
-        "upload": false,
-        "swaggerDoc": "",
-        "x": 170,
-        "y": 240,
-        "wires": [["b100000000000002"]]
-    },
-    {
-        "id": "b100000000000002",
-        "type": "function",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "read device status",
-        "func": "const d=flow.get('device');\nmsg.headers={'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*'};\nif(!d){msg.statusCode=500;msg.payload={result:'error',code:'NO_STATE',message:'设备状态未初始化，请先 Deploy 并触发 init'};return msg;}\nconst now=new Date();\nconst h=now.getHours()+now.getMinutes()/60;\nd.online=true;\nd.gridPrice=Number((320+120*Math.sin((h-6)/24*2*Math.PI)+60*Math.sin((h-18)/24*2*Math.PI*2)).toFixed(1));\nd.updatedAt=now.toISOString();\nflow.set('device',d);\nmsg.statusCode=200;\nmsg.payload={result:'ok',device:d};\nnode.status({fill:'blue',shape:'ring',text:d.mode+' / SOC '+d.soc+'%'});\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 420,
-        "y": 240,
-        "wires": [["c100000000000002"]]
-    },
-    {
-        "id": "c100000000000002",
-        "type": "http response",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "",
-        "statusCode": "",
-        "headers": {},
-        "x": 640,
-        "y": 240,
-        "wires": []
-    },
-    {
-        "id": "a100000000000003",
-        "type": "http in",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "POST /api/device/command",
-        "url": "/api/device/command",
-        "method": "post",
-        "upload": false,
-        "swaggerDoc": "",
-        "x": 180,
-        "y": 320,
-        "wires": [["b100000000000003"]]
-    },
-    {
-        "id": "b100000000000003",
-        "type": "function",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "apply command",
-        "func": "const b=msg.payload||{};\nconst d=flow.get('device');\nmsg.headers={'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*'};\nif(!d){msg.statusCode=500;msg.payload={result:'error',code:'NO_STATE',message:'设备状态未初始化'};return msg;}\nfunction fail(code,message,status){msg.statusCode=status||400;msg.payload={result:'error',code:code,message:message};return msg;}\nconst cmd=b.command;\nconst p=b.payload||{};\nif(!cmd){return fail('INVALID_COMMAND','command 缺失');}\nif(cmd==='setPower'){\n  if(p.power!=='on'&&p.power!=='off'){return fail('INVALID_PAYLOAD','power 必须是 on 或 off');}\n  d.power=p.power;\n  if(p.power==='off'){d.mode='idle';d.currentPowerKw=0;}\n}else if(cmd==='setMode'){\n  const modes=['charge','discharge','idle','auto'];\n  if(modes.indexOf(p.mode)<0){return fail('INVALID_PAYLOAD','mode 必须是 charge/discharge/idle/auto');}\n  if(d.power==='off'&&(p.mode==='charge'||p.mode==='discharge')){return fail('DEVICE_OFFLINE','设备已关机，请先开机');}\n  if(p.mode==='charge'&&d.soc>=100){return fail('SOC_LIMIT','SOC 已满，无法继续充电',409);}\n  if(p.mode==='discharge'&&d.soc<=0){return fail('SOC_LIMIT','SOC 已空，无法继续放电',409);}\n  d.mode=p.mode;\n}else if(cmd==='setThresholds'){\n  if(typeof p.chargeBelowPrice!=='number'||typeof p.dischargeAbovePrice!=='number'){return fail('INVALID_PAYLOAD','需传 chargeBelowPrice 与 dischargeAbovePrice 数字');}\n  if(p.chargeBelowPrice>=p.dischargeAbovePrice){return fail('INVALID_PAYLOAD','chargeBelowPrice 必须小于 dischargeAbovePrice');}\n  d.thresholds={chargeBelowPrice:p.chargeBelowPrice,dischargeAbovePrice:p.dischargeAbovePrice};\n}else if(cmd==='chargeInLowPrice'){\n  if(d.power==='off'){return fail('DEVICE_OFFLINE','设备已关机');}\n  d.mode='charge';\n}else{\n  return fail('INVALID_COMMAND','未知指令：'+cmd);\n}\nif(d.power!=='on'){d.currentPowerKw=0;}\nelse if(d.mode==='charge'){d.currentPowerKw=-d.ratedPowerKw;}\nelse if(d.mode==='discharge'){d.currentPowerKw=d.ratedPowerKw;}\nelse{d.currentPowerKw=0;}\nd.updatedAt=new Date().toISOString();\nflow.set('device',d);\nconst seq=(flow.get('logSeq')||0)+1;\nflow.set('logSeq',seq);\nconst logs=flow.get('logs')||[];\nlogs.unshift({id:seq,command:cmd,payload:p,source:'app',timestamp:d.updatedAt});\nflow.set('logs',logs.slice(0,100));\nmsg.statusCode=200;\nmsg.payload={result:'ok',applied:cmd,device:d};\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 430,
-        "y": 320,
-        "wires": [["c100000000000003"]]
-    },
-    {
-        "id": "c100000000000003",
-        "type": "http response",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "",
-        "statusCode": "",
-        "headers": {},
-        "x": 670,
-        "y": 320,
-        "wires": []
-    },
-    {
-        "id": "a100000000000004",
-        "type": "http in",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "GET /api/price/series",
-        "url": "/api/price/series",
-        "method": "get",
-        "upload": false,
-        "swaggerDoc": "",
-        "x": 170,
-        "y": 400,
-        "wires": [["b100000000000004"]]
-    },
-    {
-        "id": "b100000000000004",
-        "type": "function",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "build price series",
-        "func": "const q=(msg.req&&msg.req.query)||{};\nmsg.headers={'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*'};\nconst points=Number(q.points)||96;\nif(points!==24&&points!==96){msg.statusCode=400;msg.payload={result:'error',code:'INVALID_PAYLOAD',message:'points 必须是 24 或 96'};return msg;}\nconst date=q.date||new Date().toISOString().slice(0,10);\nconst priceType=q.priceType==='rt'?'rt':'da';\nconst series=[];\nfor(let i=1;i<=points;i++){\n  const h=(i-1)*(24/points);\n  const v=320+120*Math.sin((h-6)/24*2*Math.PI)+60*Math.sin((h-18)/24*2*Math.PI*2)+(priceType==='rt'?25*Math.sin(h*3):0);\n  const mm=Math.round((i-1)*(24/points)*60);\n  const hh=String(Math.floor(mm/60)).padStart(2,'0');\n  const mi=String(mm%60).padStart(2,'0');\n  series.push({point:i,time:hh+':'+mi,price:Number(v.toFixed(1))});\n}\nmsg.statusCode=200;\nmsg.payload={result:'ok',date:date,priceType:priceType,unit:'元/MWh',points:points,series:series};\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 430,
-        "y": 400,
-        "wires": [["c100000000000004"]]
-    },
-    {
-        "id": "c100000000000004",
-        "type": "http response",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "",
-        "statusCode": "",
-        "headers": {},
-        "x": 670,
-        "y": 400,
-        "wires": []
-    },
-    {
-        "id": "a100000000000005",
-        "type": "http in",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "GET /api/price/forecast",
-        "url": "/api/price/forecast",
-        "method": "get",
-        "upload": false,
-        "swaggerDoc": "",
-        "x": 180,
-        "y": 480,
-        "wires": [["b100000000000005"]]
-    },
-    {
-        "id": "b100000000000005",
-        "type": "function",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "build price forecast",
-        "func": "const q=(msg.req&&msg.req.query)||{};\nmsg.headers={'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*'};\nconst hd=Number(q.horizonDays)||3;\nif(hd<1||hd>4){msg.statusCode=400;msg.payload={result:'error',code:'INVALID_PAYLOAD',message:'horizonDays 必须在 1-4'};return msg;}\nconst points=Number(q.points)||96;\nconst series=[];\nconst now=new Date();\nfor(let k=0;k<hd;k++){\n  const ds=new Date(now.getTime()+k*86400000).toISOString().slice(0,10);\n  for(let i=1;i<=points;i++){\n    const h=(i-1)*(24/points);\n    const v=320+120*Math.sin((h-6)/24*2*Math.PI)+60*Math.sin((h-18)/24*2*Math.PI*2)+k*3;\n    const mm=Math.round((i-1)*(24/points)*60);\n    const t=String(Math.floor(mm/60)).padStart(2,'0')+':'+String(mm%60).padStart(2,'0');\n    series.push({horizon:k,date:ds,point:i,time:t,yhat:Number(v.toFixed(1)),lower:Number((v*0.9).toFixed(1)),upper:Number((v*1.1).toFixed(1))});\n  }\n}\nmsg.statusCode=200;\nmsg.payload={result:'ok',model:'lgbm',generatedAt:now.toISOString(),horizonDays:hd,unit:'元/MWh',points:points,series:series};\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 440,
-        "y": 480,
-        "wires": [["c100000000000005"]]
-    },
-    {
-        "id": "c100000000000005",
-        "type": "http response",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "",
-        "statusCode": "",
-        "headers": {},
-        "x": 680,
-        "y": 480,
-        "wires": []
-    },
-    {
-        "id": "a100000000000006",
-        "type": "http in",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "GET /api/summary",
-        "url": "/api/summary",
-        "method": "get",
-        "upload": false,
-        "swaggerDoc": "",
-        "x": 160,
-        "y": 560,
-        "wires": [["b100000000000006"]]
-    },
-    {
-        "id": "b100000000000006",
-        "type": "function",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "build summary",
-        "func": "msg.headers={'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*'};\nconst now=new Date();\nconst h=now.getHours()+now.getMinutes()/60;\nconst avg=320+60*Math.sin((h-6)/24*2*Math.PI);\nconst load=24000+3500*Math.sin((h-9)/24*2*Math.PI*2);\nmsg.statusCode=200;\nmsg.payload={result:'ok',date:now.toISOString().slice(0,10),loadMw:Number(load.toFixed(1)),loadPeakMw:26800.0,loadPeakPoint:47,loadValleyMw:19800.0,windMw:4210.0,solarMw:3760.0,bidSpaceMw:Number((load-4210-3760-900).toFixed(1)),priceAvg:Number(avg.toFixed(1)),priceMax:Number((avg+300).toFixed(1)),priceMin:Number((avg-200).toFixed(1)),updatedAt:now.toISOString()};\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 400,
-        "y": 560,
-        "wires": [["c100000000000006"]]
-    },
-    {
-        "id": "c100000000000006",
-        "type": "http response",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "",
-        "statusCode": "",
-        "headers": {},
-        "x": 620,
-        "y": 560,
-        "wires": []
-    },
-    {
-        "id": "a100000000000007",
-        "type": "http in",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "GET /api/device/log",
-        "url": "/api/device/log",
-        "method": "get",
-        "upload": false,
-        "swaggerDoc": "",
-        "x": 170,
-        "y": 640,
-        "wires": [["b100000000000007"]]
-    },
-    {
-        "id": "b100000000000007",
-        "type": "function",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "read command log",
-        "func": "const q=(msg.req&&msg.req.query)||{};\nmsg.headers={'Content-Type':'application/json; charset=utf-8','Access-Control-Allow-Origin':'*'};\nconst limit=Math.min(Math.max(Number(q.limit)||20,1),100);\nconst logs=flow.get('logs')||[];\nmsg.statusCode=200;\nmsg.payload={result:'ok',total:logs.length,logs:logs.slice(0,limit)};\nreturn msg;",
-        "outputs": 1,
-        "timeout": 0,
-        "noerr": 0,
-        "initialize": "",
-        "finalize": "",
-        "libs": [],
-        "x": 430,
-        "y": 640,
-        "wires": [["c100000000000007"]]
-    },
-    {
-        "id": "c100000000000007",
-        "type": "http response",
-        "z": "d0d0d0d0d0d0d0d1",
-        "name": "",
-        "statusCode": "",
-        "headers": {},
-        "x": 650,
-        "y": 640,
-        "wires": []
-    }
+  {
+    "id": "1111111111111111",
+    "type": "tab",
+    "label": "设备状态机",
+    "disabled": false,
+    "info": "软件模拟储能设备 + 双向通信"
+  },
+  {
+    "id": "2222222222222222",
+    "type": "tab",
+    "label": "数据接口",
+    "disabled": false,
+    "info": "5 个只读快照接口"
+  },
+  {
+    "id": "1111111111111111",
+    "type": "tab",
+    "label": "设备状态机",
+    "disabled": false,
+    "info": "课程方案A：纯软件模拟储能设备，状态存 flow context"
+  },
+  {
+    "id": "c000000000000001",
+    "type": "comment",
+    "z": "1111111111111111",
+    "name": "设备状态机（软件模拟硬件，方案 A）",
+    "info": "设备状态全部存在 flow context 的 pi_device，不接开发板。\nGET /api/device/status 只读；POST /api/device/command 是整套系统唯一的写接口。\n每 10 秒 inject 触发一次演进：auto 模式按电价与阈值自动充放，SOC 随之变化。",
+    "w": 520,
+    "h": 130,
+    "wires": []
+  },
+  {
+    "id": "n000000000000002",
+    "type": "inject",
+    "z": "1111111111111111",
+    "name": "启动：载入电价摘要",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "1",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 0,
+    "y": 0,
+    "wires": [
+      [
+        "f000000000000003"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000003",
+    "type": "function",
+    "z": "1111111111111111",
+    "name": "指向 summary.json",
+    "func": "\nmsg.filename = (env.get('PI_SNAPSHOT_DIR') || '/data/powerinsight') + '/summary.json';\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "d000000000000004"
+      ]
+    ]
+  },
+  {
+    "id": "d000000000000004",
+    "type": "file in",
+    "z": "1111111111111111",
+    "name": "读 summary.json",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": true,
+    "wires": [
+      [
+        "j000000000000005"
+      ]
+    ]
+  },
+  {
+    "id": "j000000000000005",
+    "type": "json",
+    "z": "1111111111111111",
+    "name": "解析摘要",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "wires": [
+      [
+        "f000000000000006"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000006",
+    "type": "function",
+    "z": "1111111111111111",
+    "name": "写入 global.piSummary",
+    "func": "\nglobal.set('piSummary', msg.payload || null);\nreturn null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "i000000000000007",
+    "type": "http in",
+    "z": "1111111111111111",
+    "name": "GET /api/device/status",
+    "url": "/api/device/status",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "f000000000000008"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000008",
+    "type": "function",
+    "z": "1111111111111111",
+    "name": "读取设备状态",
+    "func": "\nconst KEY = 'pi_device';\nconst LOGK = 'pi_log';\nconst summary = global.get('piSummary') || null;\n\nfunction freshDevice() {\n    return {\n        deviceId: 'PI-STORAGE-001',\n        powerEnabled: true,\n        mode: 'auto',\n        threshold: 200,\n        lowPriceCharge: false,\n        soc: 55,\n        capacityKwh: 10.0,\n        ratedPowerKw: 3.0,\n        currentPowerKw: 0,\n        gridPrice: 264.7,\n        thresholds: { chargeBelowPrice: 200, dischargeAbovePrice: 500 },\n        updatedAt: new Date().toISOString()\n    };\n}\n\nfunction getDevice() {\n    let d = flow.get(KEY);\n    if (!d) { d = freshDevice(); flow.set(KEY, d); }\n    return d;\n}\n\nfunction putDevice(d) {\n    d.updatedAt = new Date().toISOString();\n    flow.set(KEY, d);\n    return d;\n}\n\nfunction refreshPrice(d) {\n    if (summary && typeof summary.priceAvg === 'number') { d.gridPrice = summary.priceAvg; }\n    return d;\n}\n\nfunction pushLog(d, action, detail) {\n    const logs = flow.get(LOGK) || [];\n    logs.unshift({ time: new Date().toISOString(), action: action, detail: detail,\n                   mode: d.mode, soc: d.soc });\n    flow.set(LOGK, logs.slice(0, 50));\n}\n\nconst d = refreshPrice(getDevice());\nmsg.statusCode = 200;\nmsg.payload = { success: true, device: d };\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000009"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000009",
+    "type": "http response",
+    "z": "1111111111111111",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "i000000000000010",
+    "type": "http in",
+    "z": "1111111111111111",
+    "name": "GET /api/device/log",
+    "url": "/api/device/log",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "f000000000000011"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000011",
+    "type": "function",
+    "z": "1111111111111111",
+    "name": "读取指令日志",
+    "func": "\nconst all = flow.get('pi_log') || [];\nconst raw = parseInt((msg.req.query.limit || '20'), 10);\nconst limit = Math.max(1, Math.min(50, isNaN(raw) ? 20 : raw));\nmsg.statusCode = 200;\nmsg.payload = { success: true, total: all.length, logs: all.slice(0, limit) };\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000012"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000012",
+    "type": "http response",
+    "z": "1111111111111111",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "i000000000000013",
+    "type": "http in",
+    "z": "1111111111111111",
+    "name": "POST /api/device/command",
+    "url": "/api/device/command",
+    "method": "post",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "f000000000000014"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000014",
+    "type": "function",
+    "z": "1111111111111111",
+    "name": "校验并执行指令",
+    "func": "\nconst KEY = 'pi_device';\nconst LOGK = 'pi_log';\nconst summary = global.get('piSummary') || null;\n\nfunction freshDevice() {\n    return {\n        deviceId: 'PI-STORAGE-001',\n        powerEnabled: true,\n        mode: 'auto',\n        threshold: 200,\n        lowPriceCharge: false,\n        soc: 55,\n        capacityKwh: 10.0,\n        ratedPowerKw: 3.0,\n        currentPowerKw: 0,\n        gridPrice: 264.7,\n        thresholds: { chargeBelowPrice: 200, dischargeAbovePrice: 500 },\n        updatedAt: new Date().toISOString()\n    };\n}\n\nfunction getDevice() {\n    let d = flow.get(KEY);\n    if (!d) { d = freshDevice(); flow.set(KEY, d); }\n    return d;\n}\n\nfunction putDevice(d) {\n    d.updatedAt = new Date().toISOString();\n    flow.set(KEY, d);\n    return d;\n}\n\nfunction refreshPrice(d) {\n    if (summary && typeof summary.priceAvg === 'number') { d.gridPrice = summary.priceAvg; }\n    return d;\n}\n\nfunction pushLog(d, action, detail) {\n    const logs = flow.get(LOGK) || [];\n    logs.unshift({ time: new Date().toISOString(), action: action, detail: detail,\n                   mode: d.mode, soc: d.soc });\n    flow.set(LOGK, logs.slice(0, 50));\n}\n\nconst body = (msg.payload && typeof msg.payload === 'object') ? msg.payload : {};\nconst command = body.command;\n// 契约 V1.1：正式字段 value；兼容早期 payload 写法\nconst value = (body.value !== undefined) ? body.value : body.payload;\nconst d = refreshPrice(getDevice());\n\nfunction fail(code, message, status) {\n    msg.statusCode = status || 400;\n    msg.payload = { success: false, error: { code: code, message: message } };\n    return msg;\n}\n\nif (!command) { return fail('INVALID_COMMAND', 'command 必填'); }\n\nif (command === 'setPower') {\n    const v = (value && typeof value === 'object') ? value.power : value;\n    if (v !== 'on' && v !== 'off') { return fail('INVALID_PAYLOAD', 'value 取 on 或 off'); }\n    d.powerEnabled = (v === 'on');\n    if (!d.powerEnabled) { d.mode = 'idle'; d.currentPowerKw = 0; d.lowPriceCharge = false; }\n} else if (command === 'setMode') {\n    const v = (value && typeof value === 'object') ? value.mode : value;\n    if (['charge', 'discharge', 'idle', 'auto'].indexOf(v) < 0) {\n        return fail('INVALID_PAYLOAD', 'mode 取 charge / discharge / idle / auto');\n    }\n    if (!d.powerEnabled) { return fail('DEVICE_OFFLINE', '设备已关机，先执行 setPower on'); }\n    if (v === 'charge' && d.soc >= 100) { return fail('SOC_LIMIT', 'SOC 已满，无法充电', 409); }\n    if (v === 'discharge' && d.soc <= 0) { return fail('SOC_LIMIT', 'SOC 已空，无法放电', 409); }\n    d.mode = v;\n    d.lowPriceCharge = (v === 'charge');\n} else if (command === 'setThresholds') {\n    if (value === undefined) { return fail('INVALID_PAYLOAD', 'value 必填'); }\n    if (typeof value === 'number') {\n        const t = Math.round(value);\n        if (!(t > 0)) { return fail('INVALID_PAYLOAD', 'threshold 必须为正数'); }\n        d.threshold = t;\n        d.thresholds = { chargeBelowPrice: t, dischargeAbovePrice: d.thresholds.dischargeAbovePrice };\n    } else {\n        const lo = Math.round(value.chargeBelowPrice);\n        const hi = Math.round(value.dischargeAbovePrice);\n        if (!(lo > 0) || !(hi > lo)) {\n            return fail('INVALID_PAYLOAD', 'chargeBelowPrice 必须大于 0 且小于 dischargeAbovePrice');\n        }\n        d.thresholds = { chargeBelowPrice: lo, dischargeAbovePrice: hi };\n        d.threshold = lo;\n    }\n} else if (command === 'chargeInLowPrice') {\n    d.powerEnabled = true;\n    if (d.soc >= 100) { return fail('SOC_LIMIT', 'SOC 已满，无法充电', 409); }\n    d.mode = 'charge';\n    d.lowPriceCharge = true;\n} else {\n    return fail('INVALID_COMMAND', '未知指令 ' + command);\n}\n\nputDevice(d);\npushLog(d, command, value === undefined ? '' : JSON.stringify(value));\nmsg.statusCode = 200;\nmsg.payload = { success: true, device: d, message: command + ' 已执行' };\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000015"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000015",
+    "type": "http response",
+    "z": "1111111111111111",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "n000000000000016",
+    "type": "inject",
+    "z": "1111111111111111",
+    "name": "每 10 秒演进一次",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "10",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "1",
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 0,
+    "y": 0,
+    "wires": [
+      [
+        "f000000000000017"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000017",
+    "type": "function",
+    "z": "1111111111111111",
+    "name": "状态演进（SOC / 自动充放）",
+    "func": "\nconst KEY = 'pi_device';\nconst LOGK = 'pi_log';\nconst summary = global.get('piSummary') || null;\n\nfunction freshDevice() {\n    return {\n        deviceId: 'PI-STORAGE-001',\n        powerEnabled: true,\n        mode: 'auto',\n        threshold: 200,\n        lowPriceCharge: false,\n        soc: 55,\n        capacityKwh: 10.0,\n        ratedPowerKw: 3.0,\n        currentPowerKw: 0,\n        gridPrice: 264.7,\n        thresholds: { chargeBelowPrice: 200, dischargeAbovePrice: 500 },\n        updatedAt: new Date().toISOString()\n    };\n}\n\nfunction getDevice() {\n    let d = flow.get(KEY);\n    if (!d) { d = freshDevice(); flow.set(KEY, d); }\n    return d;\n}\n\nfunction putDevice(d) {\n    d.updatedAt = new Date().toISOString();\n    flow.set(KEY, d);\n    return d;\n}\n\nfunction refreshPrice(d) {\n    if (summary && typeof summary.priceAvg === 'number') { d.gridPrice = summary.priceAvg; }\n    return d;\n}\n\nfunction pushLog(d, action, detail) {\n    const logs = flow.get(LOGK) || [];\n    logs.unshift({ time: new Date().toISOString(), action: action, detail: detail,\n                   mode: d.mode, soc: d.soc });\n    flow.set(LOGK, logs.slice(0, 50));\n}\n\nconst d = refreshPrice(getDevice());\n\nif (!d.powerEnabled) {\n    d.mode = 'idle';\n    d.currentPowerKw = 0;\n    putDevice(d);\n    return null;\n}\n\nconst lo = d.thresholds.chargeBelowPrice;\nconst hi = d.thresholds.dischargeAbovePrice;\n\nif (d.mode === 'auto') {\n    if (d.gridPrice <= lo && d.soc < 100) { d.currentPowerKw = -d.ratedPowerKw; }\n    else if (d.gridPrice >= hi && d.soc > 0) { d.currentPowerKw = d.ratedPowerKw; }\n    else { d.currentPowerKw = 0; }\n} else if (d.mode === 'charge') {\n    d.currentPowerKw = d.soc < 100 ? -d.ratedPowerKw : 0;\n} else if (d.mode === 'discharge') {\n    d.currentPowerKw = d.soc > 0 ? d.ratedPowerKw : 0;\n} else {\n    d.currentPowerKw = 0;\n}\n\nif (d.currentPowerKw !== 0) {\n    // 10 秒一步：|功率| kW × (10/3600) h ÷ 容量 kWh × 100 → SOC 百分点\n    const delta = Math.abs(d.currentPowerKw) * (10 / 3600) / d.capacityKwh * 100;\n    const next = d.soc + (d.currentPowerKw < 0 ? delta : -delta);\n    d.soc = Math.round(Math.min(100, Math.max(0, next)) * 10) / 10;\n}\nputDevice(d);\nreturn null;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "h000000000000018",
+    "type": "catch",
+    "z": "1111111111111111",
+    "name": "捕获异常",
+    "scope": null,
+    "uncaught": false,
+    "wires": [
+      [
+        "f000000000000019"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000019",
+    "type": "function",
+    "z": "1111111111111111",
+    "name": "异常兜底",
+    "func": "\nconst err = msg.error || {};\nlet detail = err.message || String(err);\nif (err.source && err.source.name) { detail = '节点[' + err.source.name + '] ' + detail; }\nmsg.statusCode = 500;\nmsg.payload = { success: false, error: { code: 'INTERNAL', message: detail } };\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000020"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000020",
+    "type": "http response",
+    "z": "1111111111111111",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "2222222222222222",
+    "type": "tab",
+    "label": "数据接口",
+    "disabled": false,
+    "info": "5 个只读快照接口：file in + json 解析，函数节点只做校验与组装"
+  },
+  {
+    "id": "c000000000000021",
+    "type": "comment",
+    "z": "2222222222222222",
+    "name": "数据接口（只读快照）",
+    "info": "5 个 GET 接口读导出脚本产出的快照 JSON，不连数据库、不连采集平台。\n快照目录由环境变量 PI_SNAPSHOT_DIR 指定；文件缺失或日期不符时返回结构化错误。\n链路：http in → 指定文件 → file in → json → 校验组装 → http response。",
+    "w": 520,
+    "h": 130,
+    "wires": []
+  },
+  {
+    "id": "i000000000000022",
+    "type": "http in",
+    "z": "2222222222222222",
+    "name": "GET /api/health",
+    "url": "/api/health",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "f000000000000023"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000023",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "指向 summary.json",
+    "func": "\nmsg.filename = (env.get('PI_SNAPSHOT_DIR') || '/data/powerinsight') + '/summary.json';\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "d000000000000024"
+      ]
+    ]
+  },
+  {
+    "id": "d000000000000024",
+    "type": "file in",
+    "z": "2222222222222222",
+    "name": "读 summary.json",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": true,
+    "wires": [
+      [
+        "j000000000000025"
+      ]
+    ]
+  },
+  {
+    "id": "j000000000000025",
+    "type": "json",
+    "z": "2222222222222222",
+    "name": "解析 summary",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "wires": [
+      [
+        "f000000000000026"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000026",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "组装健康检查",
+    "func": "\nconst s = msg.payload || {};\nmsg.statusCode = 200;\nmsg.payload = {\n    success: true,\n    time: new Date().toISOString(),\n    runtime: 'Node-RED 4.1.15',\n    snapshotDate: s.date || null,\n    snapshotReady: !!s.date\n};\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000027"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000027",
+    "type": "http response",
+    "z": "2222222222222222",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "i000000000000028",
+    "type": "http in",
+    "z": "2222222222222222",
+    "name": "GET /api/map/nodes",
+    "url": "/api/map/nodes",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "f000000000000029"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000029",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "指向 map_nodes.json",
+    "func": "\nmsg.filename = (env.get('PI_SNAPSHOT_DIR') || '/data/powerinsight') + '/map_nodes.json';\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "d000000000000030"
+      ]
+    ]
+  },
+  {
+    "id": "d000000000000030",
+    "type": "file in",
+    "z": "2222222222222222",
+    "name": "读 map_nodes.json",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": true,
+    "wires": [
+      [
+        "j000000000000031"
+      ]
+    ]
+  },
+  {
+    "id": "j000000000000031",
+    "type": "json",
+    "z": "2222222222222222",
+    "name": "解析 map_nodes",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "wires": [
+      [
+        "f000000000000032"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000032",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "校验并返回节点数据",
+    "func": "\nfunction fail(msg, code, message, status) {\n    msg.statusCode = status || 500;\n    msg.payload = { success: false, error: { code: code, message: message } };\n    return msg;\n}\n\nconst body = msg.payload || {};\nconst q = msg.req.query || {};\nif (q.date && body.date !== q.date) {\n    return fail(msg, 'NO_DATA', '没有 ' + q.date + ' 的快照，当前快照日期为 ' + body.date, 404);\n}\nconst out = Object.assign({}, body, { success: true });\ndelete out.result;\nif (q.priceType === 'da' || q.priceType === 'rt') { out.priceType = q.priceType; }\nmsg.statusCode = 200;\nmsg.payload = out;\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000033"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000033",
+    "type": "http response",
+    "z": "2222222222222222",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "i000000000000034",
+    "type": "http in",
+    "z": "2222222222222222",
+    "name": "GET /api/price/series",
+    "url": "/api/price/series",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "f000000000000035"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000035",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "指向 price_series.json",
+    "func": "\nmsg.filename = (env.get('PI_SNAPSHOT_DIR') || '/data/powerinsight') + '/price_series.json';\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "d000000000000036"
+      ]
+    ]
+  },
+  {
+    "id": "d000000000000036",
+    "type": "file in",
+    "z": "2222222222222222",
+    "name": "读 price_series.json",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": true,
+    "wires": [
+      [
+        "j000000000000037"
+      ]
+    ]
+  },
+  {
+    "id": "j000000000000037",
+    "type": "json",
+    "z": "2222222222222222",
+    "name": "解析 price_series",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "wires": [
+      [
+        "f000000000000038"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000038",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "校验并返回电价序列",
+    "func": "\nfunction fail(msg, code, message, status) {\n    msg.statusCode = status || 500;\n    msg.payload = { success: false, error: { code: code, message: message } };\n    return msg;\n}\n\nconst body = msg.payload || {};\nconst q = msg.req.query || {};\nif (q.date && body.date !== q.date) {\n    return fail(msg, 'NO_DATA', '没有 ' + q.date + ' 的快照，当前快照日期为 ' + body.date, 404);\n}\nif (q.priceType && q.priceType !== body.priceType) {\n    return fail(msg, 'NO_DATA', '当前快照只有 ' + body.priceType + ' 电价，请重新导出', 404);\n}\nconst raw = parseInt(q.points || String(body.points), 10);\nif (isNaN(raw)) { return fail(msg, 'INVALID_PARAM', 'points 必须为 96 或 24', 400); }\nconst points = raw;\nif ([24, 96].indexOf(points) < 0) { return fail(msg, 'INVALID_PARAM', 'points 只能取 96 或 24', 400); }\n\nlet series = body.series;\nif (points !== body.points) {\n    const step = body.points / points;\n    series = [];\n    for (let i = 0; i < points; i++) {\n        const chunk = body.series.slice(i * step, (i + 1) * step);\n        const sum = chunk.reduce(function (acc, p) { return acc + p.price; }, 0);\n        series.push({ point: i + 1, time: chunk[chunk.length - 1].time,\n                      price: Math.round(sum / chunk.length * 100) / 100 });\n    }\n}\nconst out = Object.assign({}, body, { success: true, points: points, series: series });\ndelete out.result;\nmsg.statusCode = 200;\nmsg.payload = out;\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000039"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000039",
+    "type": "http response",
+    "z": "2222222222222222",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "i000000000000040",
+    "type": "http in",
+    "z": "2222222222222222",
+    "name": "GET /api/supply/overview",
+    "url": "/api/supply/overview",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "f000000000000041"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000041",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "指向 supply_overview.json",
+    "func": "\nmsg.filename = (env.get('PI_SNAPSHOT_DIR') || '/data/powerinsight') + '/supply_overview.json';\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "d000000000000042"
+      ]
+    ]
+  },
+  {
+    "id": "d000000000000042",
+    "type": "file in",
+    "z": "2222222222222222",
+    "name": "读 supply_overview.json",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": true,
+    "wires": [
+      [
+        "j000000000000043"
+      ]
+    ]
+  },
+  {
+    "id": "j000000000000043",
+    "type": "json",
+    "z": "2222222222222222",
+    "name": "解析 supply_overview",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "wires": [
+      [
+        "f000000000000044"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000044",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "校验并返回供需数据",
+    "func": "\nfunction fail(msg, code, message, status) {\n    msg.statusCode = status || 500;\n    msg.payload = { success: false, error: { code: code, message: message } };\n    return msg;\n}\n\nconst body = msg.payload || {};\nconst q = msg.req.query || {};\nif (q.date && body.date !== q.date) {\n    return fail(msg, 'NO_DATA', '没有 ' + q.date + ' 的快照，当前快照日期为 ' + body.date, 404);\n}\nconst raw = parseInt(q.points || String(body.points), 10);\nif (isNaN(raw)) { return fail(msg, 'INVALID_PARAM', 'points 必须为 96 或 24', 400); }\nconst points = raw;\nif ([24, 96].indexOf(points) < 0) { return fail(msg, 'INVALID_PARAM', 'points 只能取 96 或 24', 400); }\n\nconst series = {};\nObject.keys(body.series).forEach(function (k) {\n    const arr = body.series[k];\n    if (points === body.points) { series[k] = arr.slice(); return; }\n    const step = body.points / points;\n    const out = [];\n    for (let i = 0; i < points; i++) {\n        const chunk = arr.slice(i * step, (i + 1) * step);\n        const sum = chunk.reduce(function (acc, v) { return acc + v; }, 0);\n        out.push(Math.round(sum / chunk.length * 10) / 10);\n    }\n    series[k] = out;\n});\nconst out = Object.assign({}, body, { success: true, points: points, series: series });\ndelete out.result;\nmsg.statusCode = 200;\nmsg.payload = out;\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000045"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000045",
+    "type": "http response",
+    "z": "2222222222222222",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "i000000000000046",
+    "type": "http in",
+    "z": "2222222222222222",
+    "name": "GET /api/price/forecast",
+    "url": "/api/price/forecast",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "f000000000000047"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000047",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "指向 price_forecast.json",
+    "func": "\nmsg.filename = (env.get('PI_SNAPSHOT_DIR') || '/data/powerinsight') + '/price_forecast.json';\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "d000000000000048"
+      ]
+    ]
+  },
+  {
+    "id": "d000000000000048",
+    "type": "file in",
+    "z": "2222222222222222",
+    "name": "读 price_forecast.json",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "chunk": false,
+    "sendError": true,
+    "wires": [
+      [
+        "j000000000000049"
+      ]
+    ]
+  },
+  {
+    "id": "j000000000000049",
+    "type": "json",
+    "z": "2222222222222222",
+    "name": "解析 price_forecast",
+    "property": "payload",
+    "action": "",
+    "pretty": false,
+    "wires": [
+      [
+        "f000000000000050"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000050",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "校验并返回预测结果",
+    "func": "\nfunction fail(msg, code, message, status) {\n    msg.statusCode = status || 500;\n    msg.payload = { success: false, error: { code: code, message: message } };\n    return msg;\n}\n\nconst body = msg.payload || {};\nconst q = msg.req.query || {};\nconst raw = parseInt(q.horizonDays || String(body.horizonDays), 10);\nif (isNaN(raw)) { return fail(msg, 'INVALID_PARAM', 'horizonDays 必须为 1-7 的整数', 400); }\nconst horizonDays = Math.max(1, Math.min(7, raw));\nconst series = body.series.filter(function (r) { return r.horizon < horizonDays; });\nconst out = Object.assign({}, body, { success: true, horizonDays: horizonDays, series: series });\ndelete out.result;\nmsg.statusCode = 200;\nmsg.payload = out;\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000051"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000051",
+    "type": "http response",
+    "z": "2222222222222222",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  },
+  {
+    "id": "h000000000000052",
+    "type": "catch",
+    "z": "2222222222222222",
+    "name": "捕获异常",
+    "scope": null,
+    "uncaught": false,
+    "wires": [
+      [
+        "f000000000000053"
+      ]
+    ]
+  },
+  {
+    "id": "f000000000000053",
+    "type": "function",
+    "z": "2222222222222222",
+    "name": "异常兜底",
+    "func": "\nconst err = msg.error || {};\nlet detail = err.message || String(err);\nif (err.source && err.source.name) { detail = '节点[' + err.source.name + '] ' + detail; }\nmsg.statusCode = 500;\nmsg.payload = { success: false, error: { code: 'INTERNAL', message: detail } };\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "r000000000000054"
+      ]
+    ]
+  },
+  {
+    "id": "r000000000000054",
+    "type": "http response",
+    "z": "2222222222222222",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": []
+  }
 ]
