@@ -1,0 +1,14 @@
+PowerInsight 地图历史版
+
+将项目解压并用 VS Code 打开 PowerInsight 文件夹。在终端运行：
+
+cd cpd
+npm install
+npx expo start --web
+
+在 Expo 显示的地址打开页面，点击「地图」。
+地图数据保存在 cpd/map-history。Expo 自动按日期读取该目录，无需另启服务。
+请保留 cpd 下的 metro.config.js 和 map-history 目录。
+如已有 metro.config.js（例如电价组增加过配置），请合并地图历史路由中间件。
+日期范围 2020-01-01 至 2026-11-30。每天 96 个时点。
+数据沿用原有仿真标注，供组内联调。把组内快照留在本地。

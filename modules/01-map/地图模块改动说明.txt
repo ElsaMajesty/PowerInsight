@@ -1,0 +1,30 @@
+PowerInsight 地图模块改动说明
+
+1. 增加陕西省轮廓和 37 个电价节点。点选地图或节点列表可查看当天的 96 点电价曲线。
+2. 增加日期选择、15 分钟时段选择和底部拖动时间轴。支持 2020-01-01 至 2026-11-30，
+   共 2526 天，每天时点从 00:15 到 24:00。地图颜色、时点电价和排序同步更新。
+3. 增加日前／实时电价切换和阻塞筛选。阻塞标记沿用原数据的日级口径。
+4. 增加机组状态概览和明细，可查看开停机台数、在运容量、分区汇总及逐机组状态。
+   明细可按地区、地市和开停状态筛选，显示所选时段及附近的 15 分钟时间列。
+5. Expo 开发服务器新增 GET /api/map/history?date=YYYY-MM-DD，从 cpd/map-history 按日读取。
+   附历史数据导出脚本和可选的 Node-RED 流程。陕西轮廓来源为 geoBoundaries 中国 ADM1。
+
+主要文件
+cpd/src/screens/MapScreen.js
+cpd/src/screens/MapHistoryControls.js
+cpd/src/api/mapHistory.js
+cpd/metro.config.js
+cpd/assets/shaanxi.json
+modules/01-map/src/export_history.py
+ctcp/flows/pi-map-history-flows.json
+
+运行
+从小组共享盘取得「分类数据.zip」。进入 modules/01-map/PowerInsightnewmap 后运行：
+  python modules/01-map/src/export_history.py --zip "分类数据.zip" --out cpd/map-history
+也可将组内完整版中的 cpd/map-history 复制到本项目同名目录。
+在 VS Code 打开 PowerInsight，进入 cpd，执行：
+  npm install
+  npx expo start --web
+然后在网页底栏点击「地图」。本地预览通过 Expo 读取快照。
+组内快照保留原有仿真标注，按项目约定使用组内共享盘分发。
+

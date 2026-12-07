@@ -1,0 +1,19 @@
+{
+  "result": "ok",
+  "applied": "setMode",
+  "device": {
+    "deviceId": "PI-STORAGE-001",
+    "name": "模拟储能单元",
+    "hardwareType": "simulated",
+    "online": true,
+    "power": "on",
+    "mode": "charge",
+    "soc": 62.5,
+    "capacityKwh": 10.0,
+    "ratedPowerKw": 3.0,
+    "currentPowerKw": -3.0,
+    "gridPrice": 312.4,
+    "thresholds": { "chargeBelowPrice": 200, "dischargeAbovePrice": 500 },
+    "updatedAt": "2026-12-03T10:00:05+08:00"
+  }
+}
