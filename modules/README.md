@@ -7,7 +7,7 @@
 | `01-map/` | 机组分布与节点电价 | 地图 | `01_地图/` | `GET /api/map/nodes` |
 | `02-spot-price/` | 现货电价与价差 | 电价 | `02_实时电价/` | `GET /api/price/series` |
 | `03-supply-demand/` | 供需平衡与基本面 | 供需 | `03_供需/` | `GET /api/supply/overview`、`GET /api/summary` |
-| `04-forecast/` | 电价预测 | 预测 | `04_预测/` | `GET /api/price/forecast` |
+| `04-forecast/` | 电价预测 | 预测 | `04_预测/01_预测结果/` | `GET /api/price/forecast` |
 
 设备控制（`GET /api/device/status`、`POST /api/device/command`、`GET /api/device/log`）不在四个数据板块内，由 CTCP 侧负责，App 侧对应「设备」页。
 
