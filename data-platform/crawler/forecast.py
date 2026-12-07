@@ -5,7 +5,7 @@
 
 用法：
     python -m crawler.forecast --start 2026-11-01 --end 2026-11-30 \
-        --out ../datasets_四类/04_预测/01_电价预测
+        --out ../datasets_四类/04_预测/01_预测结果/多日
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
