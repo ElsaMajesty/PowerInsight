@@ -1,0 +1,181 @@
+[
+  {
+    "id": "pi_analytics",
+    "type": "tab",
+    "label": "PowerInsight Analytics",
+    "disabled": false,
+    "info": ""
+  },
+  {
+    "id": "pi_note_analytics_01",
+    "type": "comment",
+    "z": "pi_analytics",
+    "name": "分析类接口（可选导入）—— 依赖导出快照 JSON，不参与设备状态机",
+    "info": "本 flow 提供 GET /api/map/nodes 与 GET /api/supply/overview。\n数据来源：modules/01-map/src/export_nodes.py 与 modules/03-supply-demand/src/export_supply.py 生成的 map_nodes.json / supply_overview.json。\n将两个文件放到同一目录，把环境变量 PI_DATA_DIR 指向该目录（默认 /data/powerinsight），然后 Deploy。\n本 flow 只读快照，不碰设备状态，设备控制仍由 pi-core flow 负责。",
+    "wires": [],
+    "x": 260,
+    "y": 40
+  },
+  {
+    "id": "pi_map_in_01",
+    "type": "http in",
+    "z": "pi_analytics",
+    "name": "GET /api/map/nodes",
+    "url": "/api/map/nodes",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "pi_map_file_path"
+      ]
+    ],
+    "x": 150,
+    "y": 100
+  },
+  {
+    "id": "pi_map_file_path",
+    "type": "function",
+    "z": "pi_analytics",
+    "name": "地图快照路径",
+    "func": "const dir = env.get('PI_DATA_DIR') || '/data/powerinsight';\nmsg.filename = dir + '/map_nodes.json';\nreturn msg;",
+    "outputs": 1,
+    "wires": [
+      [
+        "pi_map_file_in"
+      ]
+    ],
+    "x": 390,
+    "y": 100
+  },
+  {
+    "id": "pi_map_file_in",
+    "type": "file in",
+    "z": "pi_analytics",
+    "name": "读取地图快照",
+    "filename": "filename",
+    "filenameType": "msg",
+    "format": "utf8",
+    "sendError": false,
+    "allProps": false,
+    "encoding": "none",
+    "wires": [
+      [
+        "pi_map_fn_01"
+      ]
+    ],
+    "x": 590,
+    "y": 100
+  },
+  {
+    "id": "pi_map_file_catch",
+    "type": "catch",
+    "z": "pi_analytics",
+    "name": "地图快照读取失败",
+    "scope": [
+      "pi_map_file_in"
+    ],
+    "uncaught": false,
+    "wires": [
+      [
+        "pi_map_file_error"
+      ]
+    ],
+    "x": 390,
+    "y": 160
+  },
+  {
+    "id": "pi_map_file_error",
+    "type": "function",
+    "z": "pi_analytics",
+    "name": "返回地图读取错误",
+    "func": "msg.statusCode = 500;\nmsg.payload = { result: 'error', code: 'DATA_MISSING', message: 'Cannot read map_nodes.json' };\nreturn msg;",
+    "outputs": 1,
+    "wires": [
+      [
+        "pi_map_out_01"
+      ]
+    ],
+    "x": 620,
+    "y": 160
+  },
+  {
+    "id": "pi_map_fn_01",
+    "type": "function",
+    "z": "pi_analytics",
+    "name": "校验地图快照",
+    "func": "try {\n    const body = JSON.parse(msg.payload);\n    const want = msg.req.query.date;\n    if (want && body.date !== want) {\n        msg.statusCode = 404;\n        msg.payload = { result: 'error', code: 'NO_DATA', message: 'no snapshot for ' + want };\n        return msg;\n    }\n    msg.statusCode = 200;\n    msg.payload = body;\n} catch (error) {\n    msg.statusCode = 500;\n    msg.payload = { result: 'error', code: 'INVALID_SNAPSHOT', message: 'Invalid map snapshot JSON' };\n}\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "pi_map_out_01"
+      ]
+    ],
+    "x": 780,
+    "y": 100
+  },
+  {
+    "id": "pi_map_out_01",
+    "type": "http response",
+    "z": "pi_analytics",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": [],
+    "x": 960,
+    "y": 100
+  },
+  {
+    "id": "pi_supply_in_01",
+    "type": "http in",
+    "z": "pi_analytics",
+    "name": "GET /api/supply/overview",
+    "url": "/api/supply/overview",
+    "method": "get",
+    "upload": false,
+    "swaggerDoc": "",
+    "wires": [
+      [
+        "pi_supply_fn_01"
+      ]
+    ],
+    "x": 160,
+    "y": 260
+  },
+  {
+    "id": "pi_supply_fn_01",
+    "type": "function",
+    "z": "pi_analytics",
+    "name": "读取 supply_overview 快照",
+    "func": "const fs = require('fs');\nconst path = require('path');\n\nconst dir = env.get('PI_DATA_DIR') || '/data/powerinsight';\nconst file = path.join(dir, 'supply_overview.json');\n\ntry {\n    const body = JSON.parse(fs.readFileSync(file, 'utf8'));\n    const want = msg.req.query.date;\n    if (want && body.date !== want) {\n        msg.statusCode = 404;\n        msg.payload = { result: 'error', code: 'NO_DATA', message: 'no snapshot for ' + want };\n        return msg;\n    }\n    msg.statusCode = 200;\n    msg.payload = body;\n} catch (e) {\n    msg.statusCode = 500;\n    msg.payload = { result: 'error', code: 'DATA_MISSING', message: e.message };\n}\nreturn msg;\n",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "pi_supply_out_01"
+      ]
+    ],
+    "x": 420,
+    "y": 260
+  },
+  {
+    "id": "pi_supply_out_01",
+    "type": "http response",
+    "z": "pi_analytics",
+    "name": "",
+    "statusCode": "",
+    "headers": {},
+    "wires": [],
+    "x": 680,
+    "y": 260
+  }
+]

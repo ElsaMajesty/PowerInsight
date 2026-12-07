@@ -1,0 +1,47 @@
+# ---- Node / React Native (cpd) ----
+node_modules/
+npm-debug.log*
+yarn-error.log*
+.expo/
+web-build/
+
+# ---- Python ----
+__pycache__/
+*.py[cod]
+.Python
+build/
+dist/
+*.egg-info/
+
+# ---- 虚拟环境 ----
+.venv/
+venv/
+env/
+
+# ---- 数据（体积大，走群内快照，不入库）----
+data/raw/
+data/processed/
+data/snapshot/
+
+# ---- 模型产物 ----
+model/*.pkl
+model/*.joblib
+model/checkpoints/
+model/runs/
+
+# ---- 输出与缓存 ----
+output/
+.streamlit/
+.cache/
+
+# ---- 编辑器 ----
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# ---- 日志与密钥 ----
+*.log
+.env
+.env.*
+secrets.toml
