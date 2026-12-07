@@ -249,7 +249,7 @@
 | `map_nodes.json` | `modules/01-map/src/export.py` | `01_地图/06_节点电价分布` |
 | `price_series.json` | `modules/02-spot-price/src/export.py` | `02_实时电价/01_现货出清` |
 | `supply_overview.json` | `modules/03-supply-demand/src/export.py` | `03_供需/01_供需平衡` |
-| `price_forecast.json` | `modules/04-forecast/src/export_forecast_window.py` | `04_预测/01_电价预测` |
+| `price_forecast.json` | `modules/04-forecast/src/export_forecast_window.py` | `04_预测/01_预测结果/月度` |
 | `summary.json` | 数据侧汇总 | 上述快照统计 |
 
 - 快照目录由 Node-RED 环境变量 `PI_SNAPSHOT_DIR` 指定，默认 `/data/powerinsight`。
