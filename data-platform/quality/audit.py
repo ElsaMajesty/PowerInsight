@@ -5,7 +5,7 @@
 1. 结构    —— 96 点数组长度、时间轴连续性
 2. 闭合    —— 竞价空间 = 负荷+联络线 − 风 − 光 − 水 − 非市场化火电
 3. 越界    —— 电价 > 1500 或 < -100、负荷不在 15~60 GW、风电光伏为负
-4. 口径    —— 光伏夜间出力、加权均价与逐点不一致
+4. 口径    —— 光伏夜间出力、电价四处不一致（detail96 与 summary 加权均价偏差 > 3%）
 5. 时间    —— 文件名日期与 meta.日期 不符
 
 用法：
@@ -33,7 +33,8 @@ def add(kind, path, detail):
 def audit_supply(path):
     data = load(path)["data"]
     series = {s["key"]: s for s in data.get("series", [])}
-    need = ["loadTieLine", "windTotal", "solarTotal", "hydroTotal", "nonMarketFire"]
+    need = ["loadTieLine", "windTotal", "solarTotal", "hydroTotal",
+            "nonMarketFire", "clearingSpaceActual"]
     if not all(k in series for k in need):
         add("供需字段缺失", path, sorted(set(need) - set(series)))
         return
@@ -41,16 +42,12 @@ def audit_supply(path):
     n = len(col("loadTieLine"))
     if n not in (24, 96):
         add("点数异常", path, n)
-        return
-    space = (data.get("clearingSpace") or {}).get("actual") or []
-    if len(space) != n:
-        add("竞价空间长度不符", path, f"{len(space)} vs {n}")
-        return
     for i in range(n):
         calc = (col("loadTieLine")[i] - col("windTotal")[i] - col("solarTotal")[i]
                 - col("hydroTotal")[i] - col("nonMarketFire")[i])
-        if abs(calc - space[i]) > 1.0:
-            add("竞价空间不闭合", path, f"点{i + 1} {calc:.1f} vs {space[i]:.1f}")
+        real = col("clearingSpaceActual")[i]
+        if abs(calc - real) > 1.0:
+            add("竞价空间不闭合", path, f"点{i + 1} {calc:.1f} vs {real:.1f}")
             break
         if col("windTotal")[i] < 0 or col("solarTotal")[i] < 0:
             add("风光负出力", path, f"点{i + 1}")
@@ -72,7 +69,7 @@ def audit_spot(path):
     total_mwh = sum(r["全部类型"]["日前电量"] for r in detail)
     if total_mwh > 0:
         wavg = sum(r["全部类型"]["日前电量"] * r["全部类型"]["日前电价"] for r in detail) / total_mwh
-        declared = (data.get("summary") or {}).get("全部类型", {}).get("日前加权均价")
+        declared = data.get("summary", {}).get("全部类型", {}).get("日前加权均价")
         if declared and abs(wavg - declared) / declared > 0.03:
             add("加权均价不闭合", path, f"{wavg:.2f} vs {declared}")
 
@@ -83,10 +80,9 @@ def audit_usage(path):
     if len(loads) != 96:
         add("用电点数非96", path, len(loads))
         return
-    total = data.get("totalMWh", 0) or 0
-    if abs(sum(loads) - total) > max(0.02, total * 0.005):
-        add("用电合计不闭合", path, f"{sum(loads):.3f} vs {total}")
-    if data.get("industry") == "光伏" and max(loads):
+    if abs(sum(loads) - data.get("totalMWh", 0)) > max(0.02, data.get("totalMWh", 0) * 0.005):
+        add("用电合计不闭合", path, f"{sum(loads):.3f} vs {data.get('totalMWh')}")
+    if data.get("industry") == "光伏":
         night = max(loads[:24] + loads[-16:])
         if night > 0.05 * max(loads):
             add("光伏夜间有出力", path, f"{night}")
@@ -107,7 +103,8 @@ def audit_forecast(path):
 def audit_date(path, meta):
     name = os.path.basename(path)
     stamp = None
-    for token in name.replace(".json", "").split("_"):
+    for token in name.split("_"):
+        token = token.replace(".json", "")
         if len(token) == 10 and token[4] == "-" and token[7] == "-":
             stamp = token
     if stamp and meta.get("日期") and stamp != meta["日期"]:
@@ -118,7 +115,8 @@ HANDLERS = {
     "01_供需平衡": audit_supply,
     "01_现货出清": audit_spot,
     "02_实际用电": audit_usage,
-    "01_电价预测": audit_forecast,
+    "01_预测结果": audit_forecast,
+    "01_电价预测": audit_forecast,  # 旧目录名，兼容历史快照
 }
 
 
