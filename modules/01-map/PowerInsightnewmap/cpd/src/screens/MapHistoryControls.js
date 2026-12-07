@@ -21,54 +21,133 @@ export function MapButton({ label, active, onPress, accessibilityLabel = label }
   );
 }
 
+const [firstYear, firstMonth] = FIRST_DAY.split('-').map(Number);
+const [lastYear, lastMonth] = LAST_DAY.split('-').map(Number);
+const firstCalendarMonth = firstYear * 12 + firstMonth - 1;
+const lastCalendarMonth = lastYear * 12 + lastMonth - 1;
+const weekDays = ['日', '一', '二', '三', '四', '五', '六'];
+const timeBands = ['00–06 时', '06–12 时', '12–18 时', '18–24 时'];
+const dateKey = (year, month, day) => [year, month, day]
+  .map((value) => String(value).padStart(2, '0')).join('-');
+
+function MonthCalendar({ date, monthIndex, onMonth, onDate }) {
+  const [jump, setJump] = useState(false);
+  const year = Math.floor(monthIndex / 12);
+  const month = monthIndex % 12 + 1;
+  const firstWeekDay = new Date(Date.UTC(year, month - 1, 1)).getUTCDay();
+  const days = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const monthChoices = sequence(1, year === lastYear ? lastMonth : 12);
+  const weeks = sequence(0, Math.ceil((firstWeekDay + days) / 7));
+
+  const monthArrow = (offset, label) => {
+    const target = monthIndex + offset;
+    const disabled = target < firstCalendarMonth || target > lastCalendarMonth;
+    return (
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={label}
+        accessibilityState={{ disabled }} disabled={disabled} onPress={() => onMonth(target)}
+        style={[styles.calendarArrow, disabled && styles.disabled]}>
+        <Text style={styles.arrowLabel}>{offset < 0 ? '‹' : '›'}</Text>
+      </TouchableOpacity>
+    );
+  };
+
+  return (
+    <View>
+      <View style={styles.monthHeader}>
+        {monthArrow(-1, '上个月')}
+        <TouchableOpacity accessibilityRole="button" accessibilityLabel="快速跳转年月"
+          accessibilityState={{ expanded: jump }} onPress={() => setJump((value) => !value)}
+          style={styles.monthJump}>
+          <Text style={styles.monthTitle}>{year} 年 {month} 月</Text>
+          <Text style={styles.muted}>{jump ? '返回月历' : '切换年月'}</Text>
+        </TouchableOpacity>
+        {monthArrow(1, '下个月')}
+      </View>
+
+      {jump ? <View style={{ gap: 12 }}>
+        <View style={styles.wrap}>
+          {sequence(firstYear, lastYear - firstYear + 1).map((value) => (
+            <MapButton key={value} label={value + '年'} active={year === value}
+              onPress={() => onMonth(Math.min(lastCalendarMonth, value * 12 + month - 1))} />
+          ))}
+        </View>
+        <View style={styles.wrap}>
+          {monthChoices.map((value) => <MapButton key={value} label={value + '月'} active={month === value}
+            onPress={() => { onMonth(year * 12 + value - 1); setJump(false); }} />)}
+        </View>
+      </View> : <>
+        <View style={styles.calendarRow}>
+          {weekDays.map((day, index) => <Text key={day} style={[styles.weekday,
+            (index === 0 || index === 6) && { color: colors.accent }]}>{day}</Text>)}
+        </View>
+        {weeks.map((week) => <View key={week} style={styles.calendarRow}>
+          {weekDays.map((_, index) => {
+            const day = week * 7 + index - firstWeekDay + 1;
+            if (day < 1 || day > days) return <View key={index} style={styles.dayCell} />;
+            const value = dateKey(year, month, day);
+            const available = value >= FIRST_DAY && value <= LAST_DAY;
+            const selected = value === date;
+            return (
+              <View key={index} style={styles.dayCell}>
+                <TouchableOpacity accessibilityRole="button" accessibilityLabel={value}
+                  accessibilityState={{ selected, disabled: !available }} disabled={!available}
+                  onPress={() => onDate(value)}
+                  style={[styles.dayButton, selected && styles.daySelected, !available && styles.disabled]}>
+                  <Text style={[styles.dayLabel, selected && styles.dayLabelSelected]}>{day}</Text>
+                  {available && <View style={[styles.dayDot, selected && { backgroundColor: colors.text }]} />}
+                </TouchableOpacity>
+              </View>
+            );
+          })}
+        </View>)}
+        <View style={styles.calendarLegend}>
+          <View style={styles.dayDot} />
+          <Text style={styles.muted}>有历史数据</Text>
+        </View>
+      </>}
+    </View>
+  );
+}
+
 export function MapClock({ date, point, onDate, onPoint }) {
   const [picker, setPicker] = useState(null);
-  const [year, setYear] = useState(2026);
-  const [month, setMonth] = useState(11);
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const months = sequence(1, year === 2026 ? 11 : 12);
-  const chooseDate = (day) => {
-    onDate([year, month, day].map((v) => String(v).padStart(2, '0')).join('-'));
-    setPicker(null);
-  };
+  const [monthIndex, setMonthIndex] = useState(lastCalendarMonth);
+  const [band, setBand] = useState(0);
+  const close = () => setPicker(null);
 
   return (
     <View style={styles.wrap}>
       <MapButton label={date} accessibilityLabel={'选择日期 ' + date} onPress={() => {
-        const [y, m] = date.split('-').map(Number);
-        setYear(y);
-        setMonth(m);
+        const [year, month] = date.split('-').map(Number);
+        setMonthIndex(year * 12 + month - 1);
         setPicker('date');
       }} />
-      <MapButton label={TIMES[point]} accessibilityLabel={'选择时段 ' + TIMES[point]} onPress={() => setPicker('time')} />
-      <Modal visible={!!picker} transparent animationType="fade" onRequestClose={() => setPicker(null)}>
+      <MapButton label={TIMES[point]} accessibilityLabel={'选择时段 ' + TIMES[point]} onPress={() => {
+        setBand(Math.floor(point / 24));
+        setPicker('time');
+      }} />
+      <Modal visible={!!picker} transparent animationType="fade" onRequestClose={close}>
         <View style={styles.backdrop}>
           <View style={styles.dialog}>
-            <View style={[styles.wrap, { justifyContent: 'space-between', marginBottom: 10 }]}>
-              <Text style={[styles.label, { fontSize: 17, fontWeight: '700' }]}>
-                {picker === 'date' ? '选择日期' : '选择时段（每 15 分钟）'}
-              </Text>
-              <MapButton label="关闭" onPress={() => setPicker(null)} />
+            <View style={styles.pickerHeader}>
+              <Text style={styles.heading}>{picker === 'date' ? '选择日期' : '选择时段'}</Text>
+              <MapButton label="关闭" onPress={close} />
             </View>
-            <ScrollView contentContainerStyle={{ gap: 12 }} style={{ maxHeight: 405 }}>
-              {picker === 'date' ? <>
-                <View style={styles.wrap}>
-                  {sequence(2020, 7).map((value) => <MapButton key={value} label={value + '年'} active={year === value}
-                    onPress={() => { setYear(value); if (value === 2026 && month === 12) setMonth(11); }} />)}
+            <ScrollView contentContainerStyle={{ gap: 12 }} style={{ maxHeight: 435 }}>
+              {picker === 'date' && <MonthCalendar date={date} monthIndex={monthIndex}
+                onMonth={setMonthIndex} onDate={(value) => { onDate(value); close(); }} />}
+              {picker === 'time' && <>
+                <View style={styles.timeBandRow}>
+                  {timeBands.map((label, index) => <MapButton key={label} label={label}
+                    active={band === index} onPress={() => setBand(index)} />)}
                 </View>
-                <View style={styles.wrap}>
-                  {months.map((value) => <MapButton key={value} label={value + '月'} active={month === value}
-                    onPress={() => setMonth(value)} />)}
+                <View style={styles.timeGrid}>
+                  {sequence(band * 24, 24).map((index) => <View key={index} style={styles.timeCell}>
+                    <MapButton label={TIMES[index]} active={index === point}
+                      onPress={() => { onPoint(index); close(); }} />
+                  </View>)}
                 </View>
-                <View style={styles.wrap}>
-                  {sequence(1, daysInMonth).map((value) => <MapButton key={value} label={value + '日'}
-                    active={date === [year, month, value].map((v) => String(v).padStart(2, '0')).join('-')}
-                    onPress={() => chooseDate(value)} />)}
-                </View>
-              </> : <View style={styles.wrap}>
-                {TIMES.map((time, index) => <MapButton key={time} label={time} active={index === point}
-                  onPress={() => { onPoint(index); setPicker(null); }} />)}
-              </View>}
+              </>}
             </ScrollView>
           </View>
         </View>
@@ -212,6 +291,29 @@ export function UnitStatus({ units, point, onPoint }) {
 }
 
 const styles = StyleSheet.create({
+  pickerHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
+  monthHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 },
+  monthJump: { flex: 1, alignItems: 'center', padding: 4, gap: 2 },
+  monthTitle: { color: colors.text, fontSize: 20, fontWeight: '700' },
+  calendarArrow: { width: 38, height: 38, alignItems: 'center', justifyContent: 'center',
+    borderRadius: 12, backgroundColor: colors.bg, borderColor: colors.border, borderWidth: 1 },
+  arrowLabel: { fontSize: 26, lineHeight: 30, color: colors.primary },
+  disabled: { opacity: 0.35 },
+  calendarRow: { flexDirection: 'row' },
+  weekday: { flex: 1, textAlign: 'center', paddingVertical: 6, color: colors.muted, fontSize: 13, fontWeight: '600' },
+  dayCell: { flex: 1, paddingHorizontal: 1, paddingVertical: 1 },
+  dayButton: { height: 44, justifyContent: 'center', alignItems: 'center', gap: 3,
+    borderRadius: 9, borderWidth: 1, borderColor: 'transparent' },
+  daySelected: { backgroundColor: colors.border, borderColor: colors.primary },
+  dayLabel: { color: colors.text, fontSize: 15, fontWeight: '600' },
+  dayLabelSelected: { color: colors.primary },
+  dayDot: { width: 5, height: 5, borderRadius: 3, backgroundColor: colors.good },
+  calendarLegend: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, marginTop: 10 },
+  timeBandRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 5, paddingBottom: 7,
+    borderBottomWidth: 1, borderBottomColor: colors.border },
+  timeGrid: { flexDirection: 'row', flexWrap: 'wrap' },
+  timeCell: { width: '25%', padding: 3 },
+
   wrap: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   button: { paddingHorizontal: 10, minHeight: 36, justifyContent: 'center', borderWidth: 1,
     borderColor: colors.border, borderRadius: 8, backgroundColor: colors.bg },
