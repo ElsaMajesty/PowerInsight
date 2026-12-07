@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
 """平台预测窗口 -> /api/price/forecast。
 
-平台只给未来一个月的逐日 24 点预测（04_预测/01_电价预测/forecast_month_YYYY-MM.json），
+平台只给未来一个月的逐日 24 点预测（04_预测/01_预测结果/月度/forecast_month_YYYY-MM.json），
 本脚本取指定起点起 N 天，转成接口结构；区间由月内残差比例近似（平台不给区间）。
 
 用法：
-    python export_forecast_window.py --root ../datasets_四类/04_预测/01_电价预测 \
+    python export_forecast_window.py --root ../datasets_四类/04_预测/01_预测结果 \
         --start 2026-12-03 --days 4 --out price_forecast.json
 """
 import argparse
@@ -37,7 +37,7 @@ def main():
     start = datetime.strptime(args.start, "%Y-%m-%d")
 
     pool = {}
-    for month_file in sorted(root.glob("forecast_month_*.json")):
+    for month_file in sorted(root.rglob("forecast_month_*.json")):  # 兼容 月度/ 子目录
         body = json.load(open(month_file, encoding="utf-8"))["data"]
         for row in body.get("series") or []:
             pool[row["date"]] = row["values"]
