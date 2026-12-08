@@ -1,4 +1,3 @@
-// 电价预测页（负责人：M4）
 import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { fetchForecast } from '../api/endpoints';
@@ -43,7 +42,7 @@ export default function ForecastScreen() {
       </View>
 
       <View style={{ backgroundColor: colors.card, borderRadius: radius, padding: 16, marginTop: 12 }}>
-        <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>低价时段（预测 < 300 元/MWh）</Text>
+        <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 6 }}>低价时段（预测 {'<'} 300 元/MWh）</Text>
         <Text style={{ color: colors.text, fontSize: 14, lineHeight: 22 }}>
           {cheapSlots.map((r) => r.time).join('  ') || '—'}
         </Text>

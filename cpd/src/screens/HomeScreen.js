@@ -1,4 +1,3 @@
-// 首页：供需概览 + 设备卡（负责人：M1）
 import React, { useEffect, useState } from 'react';
 import { ActivityIndicator, Text, View } from 'react-native';
 import { fetchDeviceStatus, fetchSummary } from '../api/endpoints';

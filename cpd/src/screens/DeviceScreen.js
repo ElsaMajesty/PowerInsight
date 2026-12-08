@@ -1,4 +1,3 @@
-// 设备控制页（负责人：M3）—— 唯一发 POST 的页面，答辩重点
 import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { fetchCommandLog, fetchDeviceStatus, sendCommand } from '../api/endpoints';
@@ -55,7 +54,6 @@ export default function DeviceScreen() {
     return () => clearInterval(timer);
   }, []);
 
-  // 所有控制都走这里：POST → 后端改状态 → 返回新状态 → 直接刷新 UI
   const apply = (command, payload = {}) => {
     setLoading(true);
     setMsg(null);

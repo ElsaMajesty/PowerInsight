@@ -1,12 +1,5 @@
-// 唯一网络出口（负责人：M1）
-// 契约定稿后，页面只调用这里，不直接写 fetch。
-// 联调时只改 BASE_URL 一处。
-
-// 联调：改成你的电脑 IPv4，手机与电脑同一 Wi-Fi
-// 例：'http://192.168.1.12:1880'
 export const BASE_URL = 'http://192.168.1.12:1880';
 
-// true = 用本地 mock（W7 联调时改 false）
 export const USE_MOCK = true;
 
 const TIMEOUT = 8000;

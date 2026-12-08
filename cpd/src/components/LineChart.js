@@ -5,8 +5,6 @@ import { appConfig } from '../theme';
 
 const { colors } = appConfig;
 
-// 轻量曲线组件（不引第三方图表库，答辩时好解释）
-// data: [{ x: 1..n, y: number }]
 export default function LineChart({ data, height = 140, color = colors.primary }) {
   const [width, setWidth] = useState(0);
 

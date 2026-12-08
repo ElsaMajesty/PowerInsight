@@ -1,6 +1,3 @@
-// 全局样式与配色（负责人：M4）
-// 所有页面只取这里的颜色与圆角，不写魔法数字。
-
 export const appConfig = {
   appName: 'PowerInsight',
   colors: {
@@ -13,6 +10,23 @@ export const appConfig = {
     bad: '#D62828',
     text: '#E9EDF5',
     muted: '#8B97AD',
+  },
+  radius: 14,
+};
+
+export const lightPageConfig = {
+  appName: 'PowerInsight',
+  colors: {
+    bg: '#FFFFFF',
+    card: '#F4F6FA',
+    border: '#DCE3EE',
+    primary: '#2F6BFF',
+    accent: '#B26A00',
+    good: '#0E8B7C',
+    bad: '#C62828',
+    text: '#1B2433',
+    muted: '#5B6678',
+    warning: '#9A6700',
   },
   radius: 14,
 };

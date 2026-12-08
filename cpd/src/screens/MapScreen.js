@@ -1,4 +1,3 @@
-// 地图页（负责人：M1）—— 节点电价 + 机组开机概况
 import React, { useEffect, useState } from 'react';
 import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
 import LineChart from '../components/LineChart';
