@@ -3,6 +3,13 @@
   "version": "1.0.0",
   "main": "node_modules/expo/AppEntry.js",
   "scripts": {
+    "mock:price": "node scripts/build-price-mock.js",
+    "mock:supply": "node scripts/build-supply-mock.js",
+    "mock:all": "npm run mock:price && npm run mock:supply",
+    "prestart": "npm run mock:all",
+    "preandroid": "npm run mock:all",
+    "preios": "npm run mock:all",
+    "preweb": "npm run mock:all",
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
