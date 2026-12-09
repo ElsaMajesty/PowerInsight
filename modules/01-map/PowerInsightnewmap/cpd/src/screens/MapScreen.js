@@ -1,14 +1,11 @@
-// 陕西历史节点电价与机组状态
 import React, { useEffect, useState } from 'react';
 import { Platform, ScrollView, StyleSheet, Text, TouchableOpacity, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import LineChart from '../components/LineChart';
 import { fetchMapHistory } from '../api/mapHistory';
 import { LAST_DAY, TIMES, MapButton, MapClock, MapTimeline, UnitOverview, UnitStatus } from './MapHistoryControls';
-import { appConfig } from '../theme';
+import { cityName, mapColors as colors, mapDataNote, mapRadius as radius, nodeName, regionName } from './mapPresentation';
 import boundary from '../../assets/shaanxi.json';
-
-const { colors, radius } = appConfig;
 
 const priceColor = (p) => {
   if (p >= 400) return colors.bad;
@@ -38,10 +35,10 @@ function NodeMap({ nodes, selected, onSelect, price }) {
   const markers = nodes.filter(({ lng, lat }) => Number.isFinite(lng) && Number.isFinite(lat));
 
   return (
-    <View style={{ backgroundColor: colors.card, borderRadius: radius, marginBottom: 12, padding: 12 }}>
-      <Text style={{ color: colors.text, fontWeight: '700' }}>陕西省 · 节点位置</Text>
+    <View style={styles.card}>
+      <Text style={styles.section}>Shaanxi substations</Text>
       <Svg width="100%" height={mapHeight} viewBox={`0 0 ${mapWidth} ${mapHeight}`}>
-        <Path d={outline} fill={colors.bg} fillRule="evenodd" stroke={colors.primary} strokeWidth={1} />
+        <Path d={outline} fill={colors.selected} fillRule="evenodd" stroke={colors.primary} strokeWidth={1} />
         {markers.map((node) => {
           const [x, y] = project(node.lng, node.lat);
           const select = () => onSelect(node.name);
@@ -51,12 +48,12 @@ function NodeMap({ nodes, selected, onSelect, price }) {
               fill={priceColor(price(node))}
               stroke={selected === node ? colors.text : node.congested ? colors.muted : colors.bg}
               strokeWidth={selected === node ? 2 : 1.2} {...selectionProps}
-              accessibilityLabel={`${node.name}，${price(node)} 元每兆瓦时`} />
+              accessibilityLabel={`${nodeName(node.name)}, ${price(node)} CNY per megawatt-hour`} />
           );
         })}
       </Svg>
       <Text style={{ color: colors.muted, fontSize: 12 }}>
-        时点电价 · 绿 &lt; 280 · 蓝 280–399.99 · 红 ≥ 400 元/MWh
+        CNY/MWh · Green &lt; 280 · Blue 280–399.99 · Red ≥ 400
       </Text>
     </View>
   );
@@ -95,18 +92,18 @@ export default function MapScreen() {
   const details = shown && (
     <View style={styles.card}>
       <View style={styles.between}>
-        <Text style={styles.section}>{shown.name} · {shown.voltage} kV</Text>
+        <Text style={styles.section}>{nodeName(shown.name)} · {shown.voltage} kV</Text>
         <Text style={{ color: priceColor(price(shown)), fontSize: 18, fontWeight: '700' }}>
           {price(shown).toFixed(2)}
         </Text>
       </View>
       <Text style={styles.muted}>
-        {TIMES[point]} · 元/MWh · {shown.region} {shown.city}{shown.congested ? ' · 当日标记阻塞' : ''}
+        {TIMES[point]} · CNY/MWh · {regionName(shown.region)} · {cityName(shown.city)}{shown.congested ? ' · Congested that day' : ''}
       </Text>
       <LineChart data={curve.map((y, i) => ({ x: i + 1, y }))} color={priceColor(price(shown))} />
       <View style={styles.between}>
         <Text style={styles.muted}>00:15</Text>
-        <Text style={styles.muted}>当日 96 点曲线</Text>
+        <Text style={styles.muted}>Daily curve · 96 points</Text>
         <Text style={styles.muted}>24:00</Text>
       </View>
     </View>
@@ -115,30 +112,29 @@ export default function MapScreen() {
   return (
     <View style={styles.screen}>
       <View style={styles.header}>
-        <View style={styles.between}>
-          <Text style={styles.title}>陕西电力地图</Text>
-          <MapClock date={date} point={point} onDate={setDate} onPoint={setPoint} />
-        </View>
+        <Text style={styles.title}>Shaanxi Power Map</Text>
+        <Text style={styles.muted}>{date} · {TIMES[point]} · 15-minute resolution</Text>
+        <MapClock date={date} point={point} onDate={setDate} onPoint={setPoint} />
         <View style={styles.actions}>
-          <MapButton label="节点电价" active={view === 'map'} onPress={() => setView('map')} />
-          <MapButton label="机组状态" active={view === 'units'} onPress={() => setView('units')} />
+          <MapButton label="Node prices" active={view === 'map'} onPress={() => setView('map')} />
+          <MapButton label="Unit status" active={view === 'units'} onPress={() => setView('units')} />
         </View>
       </View>
       <ScrollView key={view} style={{ flex: 1 }} scrollEnabled={!dragging}
         contentContainerStyle={styles.content}>
-        {!current && <Text style={styles.muted}>正在读取 {date} 的数据…</Text>}
+        {!current && <Text style={styles.muted}>Loading data for {date}…</Text>}
         {!!current?.error && <View style={styles.card}>
           <Text style={{ color: colors.bad }}>{current.error.message}</Text>
-          <MapButton label="重试" onPress={() => setAttempt((value) => value + 1)} />
+          <MapButton label="Retry" onPress={() => setAttempt((value) => value + 1)} />
         </View>}
-        {!!note && <Text style={styles.muted}>数据标注 · {note}</Text>}
+        {!!note && <Text style={styles.muted}>{mapDataNote(note)}</Text>}
         {data && (view === 'units' ? <UnitStatus units={data.units} point={point} onPoint={setPoint} /> : <>
           <View style={styles.actions}>
-            <MapButton label="日前" active={market === 'da'} onPress={() => setMarket('da')} />
-            <MapButton label="实时" active={market === 'rt'} onPress={() => setMarket('rt')} />
-            <MapButton label={onlyCongested ? '显示全部节点' : '只看阻塞节点'} active={onlyCongested}
+            <MapButton label="Day-ahead" active={market === 'da'} onPress={() => setMarket('da')} />
+            <MapButton label="Real-time" active={market === 'rt'} onPress={() => setMarket('rt')} />
+            <MapButton label={onlyCongested ? 'Show all nodes' : 'Congested only'} active={onlyCongested}
               onPress={() => setOnlyCongested((value) => !value)} />
-            <Text style={styles.muted}>{TIMES[point]} · {nodes.length}/{data.nodes.length} 个节点</Text>
+            <Text style={styles.muted}>{TIMES[point]} · {nodes.length}/{data.nodes.length} nodes</Text>
           </View>
           <View style={{ flexDirection: wide ? 'row' : 'column', gap: 12 }}>
             <View style={wide && { flex: 1.5 }}>
@@ -150,15 +146,15 @@ export default function MapScreen() {
           </View>
           {details}
           <View style={styles.card}>
-            <Text style={styles.section}>节点电价 · {TIMES[point]}</Text>
-            {nodes.length === 0 && <Text style={styles.muted}>该日没有标记为阻塞的节点。</Text>}
+            <Text style={styles.section}>Node prices · {TIMES[point]}</Text>
+            {nodes.length === 0 && <Text style={styles.muted}>No nodes were marked as congested on this date.</Text>}
             {nodes.map((node) => (
               <TouchableOpacity key={node.name} style={[styles.between, styles.listRow]}
                 accessibilityRole="button" accessibilityState={{ selected: shown === node }}
                 onPress={() => setSelected(node.name)}>
                 <View>
-                  <Text style={styles.listName}>{node.name}</Text>
-                  <Text style={styles.muted}>{node.region} · {node.voltage} kV{node.congested ? ' · 阻塞' : ''}</Text>
+                  <Text style={styles.listName}>{nodeName(node.name)}</Text>
+                  <Text style={styles.muted}>{regionName(node.region)} · {node.voltage} kV{node.congested ? ' · Congested' : ''}</Text>
                 </View>
                 <Text style={{ color: priceColor(price(node)), fontWeight: '700' }}>{price(node).toFixed(2)}</Text>
               </TouchableOpacity>
@@ -174,12 +170,12 @@ export default function MapScreen() {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { padding: 14, gap: 8, borderBottomWidth: 1, borderBottomColor: colors.border },
-  title: { color: colors.text, fontSize: 22, fontWeight: '700' },
+  title: { color: colors.text, fontSize: 24, fontWeight: '700' },
   content: { padding: 14, gap: 12 },
   between: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 },
   actions: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 8 },
   muted: { color: colors.muted, fontSize: 12 },
-  card: { padding: 13, borderRadius: radius, backgroundColor: colors.card, gap: 7 },
+  card: { padding: 13, borderRadius: radius, backgroundColor: colors.card, borderWidth: 1, borderColor: colors.border, gap: 7 },
   section: { color: colors.text, fontSize: 16, fontWeight: '700' },
   listName: { color: colors.text, fontSize: 14 },
   listRow: { borderTopWidth: 1, borderTopColor: colors.border, paddingVertical: 8 },
