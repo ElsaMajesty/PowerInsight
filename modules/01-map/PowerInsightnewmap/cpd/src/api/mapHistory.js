@@ -14,14 +14,14 @@ export async function fetchMapHistory(date, signal) {
     response = await fetch(historyBaseUrl() + '/api/map/history?date=' + encodeURIComponent(date), { signal });
   } catch (error) {
     if (error.name === 'AbortError') throw error;
-    throw new Error('无法连接历史数据。请检查 Expo 开发服务器或 Node-RED 地址。');
+    throw new Error('Unable to connect to the history service. Check your Expo development server or Node-RED address.');
   }
-  if (response.status === 404) throw new Error(date + ' 的历史快照无法读取，请检查 cpd/map-history。');
-  if (!response.ok) throw new Error('历史数据服务返回错误（' + response.status + '）。');
+  if (response.status === 404) throw new Error(date + ' has no readable history snapshot. Check cpd/map-history.');
+  if (!response.ok) throw new Error('The history service returned an error (' + response.status + ').');
   const data = await response.json();
   if (data.date !== date || data.timeAxis?.length !== 96 ||
       !Array.isArray(data.nodes) || !Array.isArray(data.units)) {
-    throw new Error('历史快照格式不正确：' + date);
+    throw new Error('Invalid history snapshot for ' + date);
   }
   return data;
 }
