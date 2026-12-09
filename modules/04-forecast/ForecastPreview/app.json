@@ -1,0 +1,29 @@
+{
+  "expo": {
+    "name": "Forecast Preview",
+    "slug": "forecast-preview",
+    "version": "1.6.22",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "adaptiveIcon": {
+        "backgroundColor": "#F3F6FB"
+      },
+      "package": "com.you276068.forecastpreview"
+    },
+    "web": {
+      "bundler": "metro"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "0ce992e5-20ef-4d06-b405-d1c4d9903238"
+      }
+    }
+  }
+}
