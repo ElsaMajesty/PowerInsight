@@ -23,16 +23,22 @@ data/raw/
 data/processed/
 data/snapshot/
 
-# ---- 模型产物 ----
-model/*.pkl
-model/*.joblib
-model/checkpoints/
-model/runs/
+# ---- 模型产物（分析层在 analytics/ 下）----
+analytics/model/*.pkl
+analytics/model/*.joblib
+analytics/model/checkpoints/
+analytics/model/runs/
 
 # ---- 输出与缓存 ----
+analytics/output/
 output/
 .streamlit/
 .cache/
+
+# ---- 构建产物（Expo prebuild / 原生工程）----
+cpd/android/
+cpd/ios/
+*.keystore
 
 # ---- 编辑器 ----
 .idea/

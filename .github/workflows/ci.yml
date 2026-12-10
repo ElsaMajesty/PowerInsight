@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: byte-compile python
+        run: python -m compileall -q modules analytics data-platform scripts
+
+  app:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: cpd
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: syntax check (js + json)
+        run: node scripts/check-syntax.js
+
+  flows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: flows json valid and fully laid out
+        run: python scripts/check_flows.py

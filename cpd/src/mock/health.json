@@ -1,6 +1,7 @@
 {
-  "result": "ok",
-  "serverTime": "2026-12-03T10:00:00+08:00",
-  "version": "1.0",
-  "nodeRedVersion": "4.1.15"
+  "success": true,
+  "time": "2026-12-03T08:47:21.317Z",
+  "runtime": "Node-RED 4.1.15",
+  "snapshotDate": "2026-12-02",
+  "snapshotReady": true
 }

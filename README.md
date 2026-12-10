@@ -43,13 +43,15 @@ React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulate
 ├── cpd/                  React Native App（Expo）
 │   ├── App.js            底部导航：地图 / 电价 / 供需 / 预测 / 设备
 │   └── src/
-│       ├── api/          client.js（BASE_URL、USE_MOCK）、endpoints.js
-│       ├── components/   自绘折线图、指标卡
-│       ├── mock/         与契约一致的静态数据
+│       ├── config.js     唯一需要手改的配置（BASE_URL / USE_MOCK）
+│       ├── api/          client.js（超时与错误归一化）、endpoints.js（8 接口）、mockServer.js
+│       ├── components/   自绘折线图、日期选择器、卡片、三态组件
+│       ├── context/      AppContext（health + snapshotDate）
+│       ├── hooks/        useApi（加载/错误/刷新/轮询）
+│       ├── mock/         8 个接口的静态数据
 │       └── screens/      五个页面
 ├── ctcp/                 Node-RED 后端
-│   └── flows/            powerinsight-flows.json（设备与电价主流程）
-│                         pi-analytics-flows.json（地图/供需两个只读接口）
+│   └── flows/            make_flows.py（生成脚本）+ powerinsight-flows.json（8 接口 + 设备状态机）
 ├── data-platform/        数据侧公共能力
 │   ├── crawler/          灵狐平台采集（现货、供需、机组、预测、用电）
 │   ├── synth/            曲线形态与补数构造
@@ -59,6 +61,7 @@ React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulate
 │   ├── 02-spot-price/    现货出清、价差、峰谷统计
 │   ├── 03-supply-demand/ 供需平衡、断面阻塞、气象、煤价、用电
 │   └── 04-forecast/      特征工程、模型训练、预测导出
+├── analytics/            可选分析层（非课程交付物）：Streamlit 看板 + LightGBM 骨架
 ├── docs/                 契约、分工、里程碑、数据字典、答辩准备
 ├── poster/               海报规格
 └── slides/               汇报 PPT 大纲
@@ -73,8 +76,14 @@ App：
 ```bash
 cd cpd
 npm install
-npm start          # Expo Go 扫码，或按 i / a 进模拟器
+npm start          # 扫码 / 按 i 进 iOS 模拟器 / 按 a 进 Android 模拟器
+npm run check      # 纯语法自检，不装依赖也能跑
 ```
+
+默认是 mock 模式（`src/config.js` 里 `USE_MOCK = true`），没有后端也能演示全部交互。
+联调时把 `USE_MOCK` 改 `false`，`API_BASE_URL` 改成电脑的局域网 IPv4。
+三种运行环境（真机 / Android Emulator / iOS 模拟器）的地址差异与 Expo Go 版本对应见
+`docs/12-App运行与真机调试.md`。
 
 后端：
 
@@ -84,9 +93,14 @@ npx node-red@4.1.15
 curl http://127.0.0.1:1880/api/health
 ```
 
-地图、供需两个接口不涉及设备状态，单独放在 `ctcp/flows/pi-analytics-flows.json`，需要时一并导入。它们读的是导出快照，把 `PI_DATA_DIR` 指到 `map_nodes.json` / `supply_overview.json` 所在目录即可（默认 `/data/powerinsight`）。
+只有一个 flows 文件，两个 tab（设备状态机 / 数据接口），8 个接口全在里面。
+数据接口用 `file in` 读快照，快照目录由环境变量 `PI_SNAPSHOT_DIR` 指定（默认 `/data/powerinsight`）。
 
-联调：手机与电脑连同一个 Wi-Fi，把 `cpd/src/api/client.js` 里的 `BASE_URL` 改成电脑的局域网 IPv4，`USE_MOCK` 改为 `false`。
+```bash
+PI_SNAPSHOT_DIR=/path/to/snapshot npx node-red@4.1.15
+```
+
+联调：手机与电脑连同一个 Wi-Fi，把 `cpd/src/config.js` 里的 `API_BASE_URL` 改成电脑的局域网 IPv4，`USE_MOCK` 改为 `false`。
 
 数据侧采集：
 
@@ -108,6 +122,8 @@ python modules/03-supply-demand/src/export_supply.py   --date 2026-11-30 --root 
 python modules/03-supply-demand/src/export_summary.py  --date 2026-11-30 --supply-root $ROOT/03_供需 \
        --price-root $ROOT/02_实时电价 --out summary.json
 ```
+
+> `summary.json` 只是数据侧统计快照，**不在 8 接口清单里**，App 不依赖它；导出仅用于报表与答辩引用。
 
 预测链路（特征 → 训练 → 外推 → 导出），见 `modules/04-forecast/README.md`。
 

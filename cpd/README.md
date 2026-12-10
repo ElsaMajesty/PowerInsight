@@ -1,54 +1,91 @@
-# CPD · React Native App
+# cpd · PowerInsight App
 
-用户唯一操作终端。五个 Tab：地图 / 电价 / 供需 / 预测 / 设备。前四个只读，设备页是唯一会发 POST 的页面。
+Expo SDK 51 / React Native 0.74 的移动端，五个 Tab：地图 / 电价 / 供需 / 预测 / 设备。
+前四个是只读数据页，设备页是**全系统唯一发 POST 的页面**。
 
-## 目录
-
-```
-cpd/
-├── App.js                  底部导航（5 个 Tab）
-├── package.json
-└── src/
-    ├── api/
-    │   ├── client.js        fetch 封装，USE_MOCK 开关在这里
-    │   └── endpoints.js     9 个接口函数，与 docs/01-数据契约.md 一一对应
-    ├── components/
-    │   └── LineChart.js     react-native-svg 手绘折线，没有图表库
-    ├── mock/                9 份样例 JSON，离线开发用
-    ├── screens/
-    │   ├── MapScreen.js     节点电价 + 机组开机概况
-    │   ├── PriceScreen.js   96 点现货曲线 + 当日峰谷
-    │   ├── SupplyScreen.js  六条供需曲线 + 峰谷/负荷率/新能源占比
-    │   ├── ForecastScreen.js 未来 4 天预测 + 区间
-    │   └── DeviceScreen.js  储能设备状态 + 四种指令
-    └── theme.js             颜色与圆角，页面不写死色值
-```
+接口只走 HTTP GET/POST，契约见 `docs/01-Data-Contract.md`（V1.1）。
 
 ## 跑起来
 
 ```bash
 cd cpd
 npm install
-npx expo start
+npm start          # 扫码 / 按 i / 按 a
+npm run check      # 语法自检，不需后端也不需要装依赖
 ```
 
-默认 `USE_MOCK = true`，不连后端也能跑通全部页面。
+- **默认 mock 模式**，`src/config.js` 里 `USE_MOCK = true`，不连后端也能演示全部交互（含开关机、切模式、改阈值）。
+- 联调时改 `src/config.js`：
 
-联调时改 `src/api/client.js` 里的 `BASE_URL` 为电脑局域网地址（如 `http://192.168.1.20:1880`），关闭 `USE_MOCK`。手机和电脑必须在同一个 Wi-Fi 下，电脑设为专用网络，否则访问不到 1880 端口。
+```js
+export const API_BASE_URL = 'http://192.168.1.12:1880';  // 电脑的局域网 IPv4
+export const USE_MOCK = false;
+```
 
-## 页面与数据对应
+三种运行方式的地址差异（真机 / 安卓模拟器 / iOS 模拟器）、Expo Go 版本对应关系，见 `docs/12-App运行与真机调试.md`。
 
-| Tab | 接口 | 数据来源 |
-| --- | --- | --- |
-| 地图 | `GET /api/map/nodes` | 01_地图 / 06_节点电价分布 |
-| 电价 | `GET /api/price/series` | 02_实时电价 / 01_现货出清 |
-| 供需 | `GET /api/supply/overview` | 03_供需 / 01_供需平衡 |
-| 预测 | `GET /api/price/forecast` | 04_预测 / 01_电价预测 |
-| 设备 | `GET /api/device/status`、`POST /api/device/command` | pi-core flow 内部状态 |
+## 目录
 
-## 约定
+```
+cpd/
+├── App.js                 导航容器：SafeAreaProvider + AppProvider + ErrorBoundary + 5 个 Tab
+├── app.json               Expo 配置（名称、包名、竖屏、深色底）
+├── src/
+│   ├── config.js          唯一需要手改的配置：BASE_URL / USE_MOCK / 超时
+│   ├── theme.js           颜色、间距、字号、六条曲线配色
+│   ├── api/
+│   │   ├── client.js      fetch 封装：超时、JSON 解析、success/error 归一化、错误码中文映射
+│   │   ├── endpoints.js   8 个接口，与契约一一对应
+│   │   └── mockServer.js  有状态的模拟设备 + 静态数据，用于离线演示
+│   ├── context/
+│   │   └── AppContext.js  启动时读 /api/health，把 snapshotDate 注入所有页面
+│   ├── hooks/
+│   │   └── useApi.js      加载/错误/下拉刷新/轮询（页面不可见自动暂停）
+│   ├── components/
+│   │   ├── LineChart.js   自绘折线：网格、刻度、面积、置信带、按住读数、多序列
+│   │   ├── DateField.js   纯 JS 日历（只有快照日期可选，其余置灰）
+│   │   ├── ScreenState.js 页面外壳 + 加载/错误/空态 + Banner
+│   │   ├── Card.js        Card / Row / Kpi
+│   │   ├── Segmented.js   胶囊选择器
+│   │   ├── SocRing.js     SOC 环形
+│   │   ├── HealthBanner.js 后端未连接 / 快照未就绪提示
+│   │   └── ErrorBoundary.js 渲染兜底
+│   ├── screens/           五个页面
+│   ├── mock/              8 个接口的静态数据（与快照同源）
+│   └── utils/format.js    日期、千分位、百分比
+└── scripts/check-syntax.js  逐文件 node --check
+```
 
-1. 页面不直接 `fetch`，只调用 `src/api/endpoints.js` 里的函数。
-2. 字段名以 `docs/01-数据契约.md` 为准，不许在页面里改名或加默认值掩盖缺失。
-3. `mock/` 里的 JSON 是真实导出脚本跑出来的样例，改造后要同步更新，避免 mock 与后端返回结构漂移。
-4. 新增页面先加 mock，再写 UI，最后切真实接口，顺序不要倒。
+## 几个必须知道的约定
+
+**日期不是"今天"。** 快照只有一天（当前是 `2026-12-02`），所以所有数据页的默认日期取自
+`/api/health` 的 `snapshotDate`，页面顶部用 `DateField` 切换。早期版本直接用 `new Date()`，
+必然返回 404 `NO_DATA`，这是本次修掉的核心问题之一。
+
+**错误结构是 `{ success: false, error: { code, message } }`**（V1.1），不是 `{result:'error'}`。
+`client.js` 统一抛出 `ApiError`，`describeError()` 把 `NO_DATA` / `DEVICE_OFFLINE` / `SOC_LIMIT`
+等错误码翻成中文提示 + 处理建议。
+
+**写指令的字段是 `value`**，不是 `payload`：
+
+```js
+sendCommand('setPower', 'on');
+sendCommand('setMode', 'charge');
+sendCommand('setThresholds', { chargeBelowPrice: 150, dischargeAbovePrice: 480 });
+sendCommand('chargeInLowPrice');        // 无需 value
+```
+
+**设备字段**：`powerEnabled`（不是 `power:'on'`）、`deviceId`（没有 `name` / `hardwareType`）、
+`thresholds.chargeBelowPrice` / `dischargeAbovePrice`。日志字段是 `time` / `action` / `detail` / `mode` / `soc`。
+
+**预测是 24 点/天**，不是 96 点；区间是 `BAND_RATIO=0.18` 的近似带，页面文案已按此更正，不要写"90% 置信区间"。
+
+**`/api/summary` 不在 8 接口清单里**，前端不得依赖，`endpoints.js` 里没有这个函数。
+
+## 依赖
+
+expo 51 / react-native 0.74.5 / react-native-svg（自绘图表）/ react-navigation v6 /
+react-native-safe-area-context / @expo/vector-icons（Tab 图标）。
+
+图表是自绘的（`react-native-svg`），没有引第三方图表库：答辩时能讲清楚每个像素是怎么算的，
+也避免 SDK 51 上某些图表库的兼容问题。

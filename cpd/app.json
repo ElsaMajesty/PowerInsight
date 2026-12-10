@@ -1,0 +1,27 @@
+{
+  "expo": {
+    "name": "PowerInsight",
+    "slug": "powerinsight",
+    "version": "1.1.0",
+    "orientation": "portrait",
+    "scheme": "powerinsight",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0B1220",
+    "assetBundlePatterns": ["**/*"],
+    "splash": {
+      "resizeMode": "contain",
+      "backgroundColor": "#0B1220"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.elsamajesty.powerinsight"
+    },
+    "android": {
+      "package": "com.elsamajesty.powerinsight",
+      "softwareKeyboardLayoutMode": "pan"
+    },
+    "web": {
+      "bundler": "metro"
+    }
+  }
+}

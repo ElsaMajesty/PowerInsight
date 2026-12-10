@@ -1,116 +1,169 @@
 // 供需页（负责人：M2）—— 六条曲线 + 峰谷 / 负荷率 / 新能源占比
-import React, { useEffect, useState } from 'react';
-import { ScrollView, Text, TouchableOpacity, View } from 'react-native';
+import React, { useMemo, useState } from 'react';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { fetchSupplyOverview } from '../api/endpoints';
+import useApi from '../hooks/useApi';
+import { useApp } from '../context/AppContext';
 import LineChart from '../components/LineChart';
-import { fetchSupplyOverview, today } from '../api/endpoints';
-import { appConfig } from '../theme';
+import Segmented from '../components/Segmented';
+import DateField from '../components/DateField';
+import HealthBanner from '../components/HealthBanner';
+import { Card, Row, Kpi, KpiRow } from '../components/Card';
+import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
+import { appConfig, seriesColors } from '../theme';
+import { num, percent } from '../utils/format';
 
-const { colors, radius } = appConfig;
+const { colors, radius, spacing, fontSize } = appConfig;
 
 const SERIES = [
-  { key: 'load', label: '负荷+联络线', color: colors.primary },
-  { key: 'wind', label: '风电', color: colors.good },
-  { key: 'solar', label: '光伏', color: '#E8B04B' },
-  { key: 'hydro', label: '水电', color: '#4B9BE8' },
-  { key: 'nonMarketFire', label: '非市场化火电', color: colors.bad },
-  { key: 'bidSpace', label: '竞价空间', color: '#9B7BE8' },
+  { key: 'load', label: '负荷', color: seriesColors.load },
+  { key: 'wind', label: '风电', color: seriesColors.wind },
+  { key: 'solar', label: '光伏', color: seriesColors.solar },
+  { key: 'hydro', label: '水电', color: seriesColors.hydro },
+  { key: 'nonMarketFire', label: '非市场化火电', color: seriesColors.nonMarketFire },
+  { key: 'bidSpace', label: '竞价空间', color: seriesColors.bidSpace },
 ];
 
+const POINT_OPTIONS = [
+  { key: 96, label: '96 点' },
+  { key: 24, label: '24 点' },
+];
+
+function timeLabels(points) {
+  const step = 1440 / points;
+  return Array.from({ length: points }, (_, i) => {
+    const total = Math.round(step * (i + 1));
+    if (total >= 1440) return '24:00';
+    const hh = `${Math.floor(total / 60)}`.padStart(2, '0');
+    const mm = `${total % 60}`.padStart(2, '0');
+    return `${hh}:${mm}`;
+  });
+}
+
 export default function SupplyScreen() {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const [active, setActive] = useState(SERIES[0].key);
+  const { snapshotDate, availableDates } = useApp();
+  const [date, setDate] = useState(snapshotDate);
+  const [points, setPoints] = useState(96);
+  const [active, setActive] = useState(['load']);
 
-  useEffect(() => {
-    fetchSupplyOverview(today())
-      .then(setData)
-      .catch((e) => setError(e.message));
-  }, []);
+  const { data, error, refreshing, refresh, reload } = useApi(
+    () => fetchSupplyOverview(date, points),
+    [date, points],
+  );
 
-  if (error) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.bg, padding: 20 }}>
-        <Text style={{ color: colors.bad, marginBottom: 6 }}>读取失败</Text>
-        <Text style={{ color: colors.muted, fontSize: 12 }}>{error}</Text>
-      </View>
-    );
-  }
+  const chartSeries = useMemo(() => {
+    if (!data || !data.series) return [];
+    return SERIES.filter((s) => active.includes(s.key)).map((s) => ({
+      key: s.key,
+      label: s.label,
+      color: s.color,
+      data: data.series[s.key] || [],
+    }));
+  }, [data, active]);
+
+  const labels = useMemo(() => (data ? timeLabels(data.points || points) : []), [data, points]);
+
+  const toggle = (key) => {
+    setActive((prev) => {
+      if (prev.includes(key)) return prev.length === 1 ? prev : prev.filter((k) => k !== key);
+      return [...prev, key];
+    });
+  };
+
   if (!data) {
-    return (
-      <View style={{ flex: 1, justifyContent: 'center', backgroundColor: colors.bg, padding: 20 }}>
-        <Text style={{ color: colors.muted }}>正在读取供需曲线…</Text>
-      </View>
-    );
+    return error ? <ErrorState error={error} onRetry={reload} /> : <Loading text="正在读取供需曲线…" />;
   }
 
-  const current = SERIES.find((s) => s.key === active);
+  const stats = data.stats || {};
+  const monthly = data.monthly;
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: colors.bg }} contentContainerStyle={{ padding: 16 }}>
-      <Text style={{ color: colors.text, fontSize: 22, fontWeight: '700' }}>供需平衡</Text>
-      <Text style={{ color: colors.muted, fontSize: 12, marginBottom: 12 }}>
-        {data.date} · {data.points} 点 · 单位 {data.unit}
-      </Text>
+    <Screen onRefresh={refresh} refreshing={refreshing}>
+      <PageHeader
+        title="供需平衡"
+        subtitle={`${data.date} · ${data.points} 点 · 单位 ${data.unit}`}
+        right={<DateField value={date} onChange={setDate} availableDates={availableDates} />}
+      />
+      <HealthBanner />
 
-      <View style={{ backgroundColor: colors.card, borderRadius: radius, padding: 14, marginBottom: 12 }}>
-        <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600', marginBottom: 6 }}>
-          {current.label} · 峰 {Math.max(...data.series[active]).toFixed(0)} MW
-        </Text>
-        <LineChart
-          data={data.series[active].map((y, i) => ({ x: i + 1, y }))}
-          height={170}
-          color={current.color}
-        />
-      </View>
-
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginBottom: 8 }}>
-        {SERIES.map((s) => (
-          <TouchableOpacity
-            key={s.key}
-            onPress={() => setActive(s.key)}
-            style={{ paddingVertical: 6, paddingHorizontal: 10, borderRadius: radius, marginRight: 6,
-                     marginBottom: 6, borderWidth: 1, borderColor: colors.border,
-                     backgroundColor: active === s.key ? s.color : colors.card }}
-          >
-            <Text style={{ color: active === s.key ? '#fff' : colors.text, fontSize: 12 }}>{s.label}</Text>
-          </TouchableOpacity>
-        ))}
-      </View>
-
-      <View style={{ flexDirection: 'row', marginBottom: 14 }}>
-        <Stat label="峰负荷 MW" value={data.stats.loadPeak.toFixed(0)} />
-        <Stat label="谷负荷 MW" value={data.stats.loadValley.toFixed(0)} />
-        <Stat label="负荷率" value={data.stats.loadRate.toFixed(2)} />
-        <Stat label="新能源占比" value={`${data.stats.renewShare}%`} />
-      </View>
-
-      {data.monthly && data.monthly.peakLoadMW ? (
-        <View style={{ backgroundColor: colors.card, borderRadius: radius, padding: 14 }}>
-          <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600', marginBottom: 6 }}>当月统计</Text>
-          <Row label="月度峰负荷" value={`${data.monthly.peakLoadMW} MW`} />
-          <Row label="月度谷负荷" value={`${data.monthly.valleyLoadMW} MW`} />
-          <Row label="新能源电量占比" value={`${data.monthly.renewShare} %`} />
-          <Row label="平均竞价空间" value={`${data.monthly.avgSpaceMW} MW`} />
-        </View>
+      {error ? (
+        <Banner tone="warn" title="刷新失败，显示的是上一次数据">
+          {error.message}
+        </Banner>
       ) : null}
-    </ScrollView>
+
+      <Segmented options={POINT_OPTIONS} value={points} onChange={setPoints} />
+
+      <Card title="曲线对比" subtitle="可多选；负荷与竞价空间同屏时最能看出供需松紧">
+        <LineChart series={chartSeries} labels={labels} height={205} digits={0} zeroBased yUnit="MW" />
+        <View style={styles.chipRow}>
+          {SERIES.map((s) => {
+            const on = active.includes(s.key);
+            return (
+              <TouchableOpacity
+                key={s.key}
+                onPress={() => toggle(s.key)}
+                activeOpacity={0.8}
+                style={[styles.chip, on && { backgroundColor: s.color, borderColor: s.color }]}
+              >
+                <View style={[styles.dot, { backgroundColor: on ? colors.onPrimary : s.color }]} />
+                <Text style={[styles.chipText, on && { color: colors.onPrimary }]}>{s.label}</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
+      </Card>
+
+      <Card title="当日供需指标">
+        <KpiRow>
+          <Kpi label="峰负荷" value={num(stats.loadPeak, 0)} unit="MW" />
+          <Kpi label="谷负荷" value={num(stats.loadValley, 0)} unit="MW" />
+        </KpiRow>
+        <KpiRow>
+          <Kpi label="负荷率" value={percent(stats.loadRate)} color={colors.accent} />
+          <Kpi label="新能源占比" value={percent((stats.renewShare || 0) / 100)} color={colors.good} />
+        </KpiRow>
+        <Row
+          label="峰谷差"
+          value={`${num((stats.loadPeak || 0) - (stats.loadValley || 0), 0)} MW`}
+        />
+        <Row
+          label="负荷率含义"
+          value={
+            stats.loadRate >= 0.9 ? '高，机组调节压力大' : stats.loadRate >= 0.8 ? '中，运行平稳' : '低，深调空间大'
+          }
+        />
+      </Card>
+
+      {monthly ? (
+        <Card title="当月同期参考">
+          <Row label="月度峰负荷" value={`${num(monthly.peakLoadMW, 0)} MW`} />
+          <Row label="月度谷负荷" value={`${num(monthly.valleyLoadMW, 0)} MW`} />
+          <Row label="新能源电量占比" value={`${num(monthly.renewShare, 2)} %`} />
+          <Row label="平均竞价空间" value={`${num(monthly.avgSpaceMW, 0)} MW`} />
+          <Text style={styles.note}>
+            竞价空间 ≈ 负荷 − 非市场化机组出力，是现货出清的核心供给盘子；空间越小，价格越容易被推高。
+          </Text>
+        </Card>
+      ) : null}
+    </Screen>
   );
 }
 
-function Stat({ label, value }) {
-  return (
-    <View style={{ flex: 1 }}>
-      <Text style={{ color: colors.text, fontSize: 15, fontWeight: '600' }}>{value}</Text>
-      <Text style={{ color: colors.muted, fontSize: 10 }}>{label}</Text>
-    </View>
-  );
-}
-
-function Row({ label, value }) {
-  return (
-    <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-      <Text style={{ color: colors.muted, fontSize: 12 }}>{label}</Text>
-      <Text style={{ color: colors.text, fontSize: 12 }}>{value}</Text>
-    </View>
-  );
-}
+const styles = StyleSheet.create({
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.sm },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 5,
+    paddingHorizontal: 10,
+    borderRadius: radius,
+    borderWidth: 1,
+    borderColor: colors.border,
+    marginRight: 6,
+    marginBottom: 6,
+  },
+  dot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
+  chipText: { color: colors.textDim, fontSize: fontSize.caption + 1 },
+  note: { color: colors.muted, fontSize: fontSize.caption, lineHeight: 17, marginTop: spacing.sm },
+});

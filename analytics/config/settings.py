@@ -1,11 +1,14 @@
 from pathlib import Path
 
-ROOT_DIR = Path(__file__).resolve().parent.parent
-DATA_DIR = ROOT_DIR / "data"
+# 本文件现在位于 analytics/config/settings.py
+ANALYTICS_DIR = Path(__file__).resolve().parent.parent   # analytics/
+ROOT_DIR = ANALYTICS_DIR.parent                            # 仓库根
+
+DATA_DIR = ROOT_DIR / "data"                               # 数据仍放在仓库根的 data/
 PROCESSED_DIR = DATA_DIR / "processed"
-OUTPUT_DIR = ROOT_DIR / "output"
-MODEL_DIR = ROOT_DIR / "model"
-ASSETS_DIR = ROOT_DIR / "assets"
+OUTPUT_DIR = ANALYTICS_DIR / "output"
+MODEL_DIR = ANALYTICS_DIR / "model"
+ASSETS_DIR = ANALYTICS_DIR / "assets"
 
 APP_TITLE = "PowerInsight · 陕西电力现货看板"
 APP_VERSION = "0.1.0"

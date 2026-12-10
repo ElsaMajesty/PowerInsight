@@ -1,72 +1,63 @@
-// 接口层：与 docs/01-数据契约.md 一一对应
-// 页面只调用这里的函数，不要自己拼 URL、不要自己解析字段。
+// 接口层：与 docs/01-Data-Contract.md（V1.1）的 8 个接口一一对应
+// 页面只调用这里的函数，不自己拼 URL、不自己解析字段。
+//
+// 注意：/api/summary 不在 8 接口清单里，前端不得依赖，因此这里没有对应函数。
 
-import { get, post, USE_MOCK } from './client';
+import { get, post } from './client';
+import { USE_MOCK } from '../config';
+import { mockApi } from './mockServer';
+import { clamp } from '../utils/format';
 
-import mockHealth from '../mock/health.json';
-import mockStatus from '../mock/device_status.json';
-import mockCommand from '../mock/device_command.json';
-import mockSeries from '../mock/price_series.json';
-import mockForecast from '../mock/price_forecast.json';
-import mockSummary from '../mock/summary.json';
-import mockLog from '../mock/device_log.json';
-import mockMap from '../mock/map_nodes.json';
-import mockSupply from '../mock/supply_overview.json';
-
-const delay = (ms = 200) => new Promise((r) => setTimeout(r, ms));
-
-// 1. 健康检查
+// 1. GET /api/health —— 健康检测
 export function fetchHealth() {
-  if (USE_MOCK) return delay().then(() => mockHealth);
+  if (USE_MOCK) return mockApi.health();
   return get('/api/health');
 }
 
-// 2. 设备状态
+// 2. GET /api/device/status —— 读取设备状态
 export function fetchDeviceStatus() {
-  if (USE_MOCK) return delay().then(() => mockStatus);
+  if (USE_MOCK) return mockApi.deviceStatus();
   return get('/api/device/status');
 }
 
-// 3. 下发指令（唯一写操作）
-export function sendCommand(command, payload = {}) {
-  if (USE_MOCK) return delay(300).then(() => mockCommand);
-  return post('/api/device/command', { command, payload });
+// 3. GET /api/device/log?limit=1..50 —— 指令日志（时间倒序）
+export function fetchCommandLog(limit = 20) {
+  const n = clamp(Number(limit) || 20, 1, 50);
+  if (USE_MOCK) return mockApi.deviceLog(n);
+  return get('/api/device/log', { limit: n });
 }
 
-// 4. 电价曲线
+// 4. POST /api/device/command —— 全系统唯一写接口
+//    契约字段是 { command, value }；chargeInLowPrice 省略 value。
+export function sendCommand(command, value) {
+  if (USE_MOCK) return mockApi.command(command, value);
+  const body = command === 'chargeInLowPrice' ? { command } : { command, value };
+  return post('/api/device/command', body);
+}
+
+// 5. GET /api/map/nodes?date=&priceType= —— 节点电价
+export function fetchMapNodes(date, priceType = 'da') {
+  if (USE_MOCK) return mockApi.mapNodes(date);
+  return get('/api/map/nodes', { date, priceType });
+}
+
+// 6. GET /api/price/series?date=&priceType=&points= —— 电价时序（96 / 24）
 export function fetchPriceSeries(date, priceType = 'da', points = 96) {
-  if (USE_MOCK) return delay().then(() => mockSeries);
+  if (USE_MOCK) return mockApi.priceSeries(date, priceType, points);
   return get('/api/price/series', { date, priceType, points });
 }
 
-// 5. 电价预测
-export function fetchForecast(horizonDays = 3, points = 96) {
-  if (USE_MOCK) return delay().then(() => mockForecast);
-  return get('/api/price/forecast', { horizonDays, points });
-}
-
-// 6. 当日概览
-export function fetchSummary(date) {
-  if (USE_MOCK) return delay().then(() => mockSummary);
-  return get('/api/summary', { date });
-}
-
-// 7. 指令历史
-export function fetchCommandLog(limit = 20) {
-  if (USE_MOCK) return delay().then(() => mockLog);
-  return get('/api/device/log', { limit });
-}
-
-// 8. 节点电价（地图页）
-export function fetchMapNodes(date, priceType = 'da') {
-  if (USE_MOCK) return delay().then(() => mockMap);
-  return get('/api/map/nodes', { date, type: priceType });
-}
-
-// 9. 供需概览（供需页）
+// 7. GET /api/supply/overview?date=&points= —— 供需概览
 export function fetchSupplyOverview(date, points = 96) {
-  if (USE_MOCK) return delay().then(() => mockSupply);
+  if (USE_MOCK) return mockApi.supplyOverview(date, points);
   return get('/api/supply/overview', { date, points });
 }
 
-export const today = () => new Date().toISOString().slice(0, 10);
+// 8. GET /api/price/forecast?horizonDays=1..7 —— 电价预测（24 点/天）
+export function fetchForecast(horizonDays = 4) {
+  const n = clamp(Number(horizonDays) || 4, 1, 7);
+  if (USE_MOCK) return mockApi.forecast();
+  return get('/api/price/forecast', { horizonDays: n });
+}
+
+export { USE_MOCK };

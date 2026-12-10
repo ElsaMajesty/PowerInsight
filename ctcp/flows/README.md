@@ -1,20 +1,52 @@
-# flows
+# ctcp/flows
 
-`powerinsight-flows.json` 是可直接导入的 Node-RED 流程（含六个接口 + 初始化节点）。
+`powerinsight-flows.json` 是可直接导入的 Node-RED 流程，包含 **8 个 HTTP 接口**和一台软件模拟储能单元。
+`make_flows.py` 是生成它的脚本——**要改流程请先改脚本再重跑**，不要只在界面上手改，否则下次重跑就被覆盖。
 
-## 导入方式
+## 两个 flow tab
 
-Node-RED 界面右上菜单 → Import → 粘贴/选择本文件 → Deploy。
+| Tab | 内容 |
+| --- | --- |
+| `PowerInsight · 设备状态机` | 初始化、`GET /api/device/status`、`GET /api/device/log`、`POST /api/device/command`，状态存在 flow context |
+| `PowerInsight · 数据接口` | `GET /api/health`、`/api/map/nodes`、`/api/price/series`、`/api/supply/overview`、`/api/price/forecast`，全部走 `file in` 读快照 JSON |
+
+接口契约见 `docs/01-Data-Contract.md`（V1.1 定稿），字段改动必须先改文档。
+
+## 生成与部署
+
+```bash
+python3 ctcp/flows/make_flows.py            # 重新生成 powerinsight-flows.json（含画布坐标）
+```
+
+生成后导入：
+
+1. Node-RED 右上菜单 → Import → 选择 `powerinsight-flows.json` → Import
+2. **Deploy**（不点不生效）
+3. 浏览器打开 `http://127.0.0.1:1880/api/health` 看是否 `success: true`
+
+脚本里带 `layout()`，节点按"接口链路分行、列位固定"排布，导入后画布上就是清晰的一条条链路，不会全堆在左上角。
+
+## 数据从哪来
+
+- 数据接口全部由 **`file in`** 节点读取快照文件，**不在函数节点里 `require('fs')`**。
+  原因：Node-RED 4.1.15 的函数节点沙箱里没有 `require`，`functionExternalModules: true` 也压不住，
+  会在 Deploy 后直接抛 `require is not defined`。这是本项目踩过的坑，不要改回去。
+- 快照目录由环境变量 `PI_SNAPSHOT_DIR` 指定，默认 `/data/powerinsight`。
+  本地开发用 `PI_SNAPSHOT_DIR=~/pi-ctcp/snapshot`。
+- `file in` 节点必须设 `filenameType: "msg"` + `filename: "filename"`，路径拼接记得加括号保证优先级。
+- 换快照**不用重启**：每次请求都重新读文件。
+
+## 设备状态
+
+- 状态存在 **flow context（内存）**，重新 Deploy 会回到初始值（SOC 55%、auto 模式）。
+  答辩演示前 Deploy 一次即可，不需要 `localfilesystem`。
+- `inject` 节点每 10 秒推进一次：按模式与阈值调整 SOC 与当前功率。
+- `chargeInLowPrice` 会同时把 `powerEnabled` 置 true、`mode` 置 `charge`，并写一条日志。
 
 ## 修改流程
 
-1. 先在 Node-RED 界面里改，改完 Deploy 验证
-2. 菜单 → Export → Current flow → 下载 JSON
-3. 用下载的 JSON **覆盖本文件**，commit 一次
-4. 群里通知：flows 已更新，CPD 无需改代码（字段未变）
-
-## 重要说明
-
-- 本文件里的电价 / 预测 / 供需数据为**内置生成器**（不调 Python），保证演示不依赖外部文件。
-  接真实数据时，把对应 function 节点替换为 `file in` 读 `analytics` 导出的 JSON，字段保持不变。
-- 设备状态存在 **flow context**，需在 `settings.js` 配 `contextStorage: localfilesystem` 才能重启后不丢。
+1. 改 `make_flows.py`（节点、连线、函数体、坐标都在里面）
+2. `python3 make_flows.py` 重新生成
+3. 导入 Node-RED，Deploy，按 `docs/02-接口自测记录.md` 的方法 curl 一遍
+4. 提交两个文件：`make_flows.py` 与 `powerinsight-flows.json`
+5. 群里通知：字段若有变化，必须先改 `docs/01-Data-Contract.md`
