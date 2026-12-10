@@ -98,16 +98,29 @@ comment(TAB_DEV, "设备状态机（软件模拟硬件，方案 A）",
         "GET /api/device/status 只读；POST /api/device/command 是整套系统唯一的写接口。\n"
         "每 10 秒 inject 触发一次演进：auto 模式按电价与阈值自动充放，SOC 随之变化。")
 
-# 启动时把 summary.json 读进 global，供电价参考
-i_sum = inject(TAB_DEV, "启动：载入电价摘要")
-f_sum = fn(TAB_DEV, "指向 summary.json", r"""
-msg.filename = (""" + SNAP + r""") + '/summary.json';
+# 启动时读 price_series.json，把当日电价统计放进 global，供设备页参考
+# （只用 4 个快照文件里的一个，不依赖 summary.json）
+i_sum = inject(TAB_DEV, "启动：载入电价统计")
+f_sum = fn(TAB_DEV, "指向 price_series.json", r"""
+msg.filename = (""" + SNAP + r""") + '/price_series.json';
 return msg;
 """, [[None]])
-d_sum = file_in(TAB_DEV, "读 summary.json", "")
-j_sum = json_parse(TAB_DEV, "解析摘要")
-fn_sum = fn(TAB_DEV, "写入 global.piSummary", r"""
-global.set('piSummary', msg.payload || null);
+d_sum = file_in(TAB_DEV, "读 price_series.json", "")
+j_sum = json_parse(TAB_DEV, "解析 price_series")
+fn_sum = fn(TAB_DEV, "写入 global.piPrice", r"""
+const body = msg.payload || {};
+const series = Array.isArray(body.series) ? body.series : [];
+const prices = series.map(function (p) { return p.price; })
+                     .filter(function (x) { return typeof x === 'number'; });
+if (!prices.length) { global.set('piPrice', null); return null; }
+const avg = prices.reduce(function (a, b) { return a + b; }, 0) / prices.length;
+global.set('piPrice', {
+    date: body.date || null,
+    avg: Math.round(avg * 100) / 100,
+    cur: prices[prices.length - 1],
+    max: Math.max.apply(null, prices),
+    min: Math.min.apply(null, prices)
+});
 return null;
 """, [[]])
 wire(i_sum, [f_sum]); wire(f_sum, [d_sum]); wire(d_sum, [j_sum]); wire(j_sum, [fn_sum])
@@ -115,7 +128,7 @@ wire(i_sum, [f_sum]); wire(f_sum, [d_sum]); wire(d_sum, [j_sum]); wire(j_sum, [f
 DEVICE_COMMON = r"""
 const KEY = 'pi_device';
 const LOGK = 'pi_log';
-const summary = global.get('piSummary') || null;
+const price = global.get('piPrice') || null;
 
 function freshDevice() {
     return {
@@ -147,7 +160,7 @@ function putDevice(d) {
 }
 
 function refreshPrice(d) {
-    if (summary && typeof summary.priceAvg === 'number') { d.gridPrice = summary.priceAvg; }
+    if (price && typeof price.avg === 'number') { d.gridPrice = price.avg; }
     return d;
 }
 
@@ -317,9 +330,9 @@ return msg;
 
 # ---- /api/health ----
 a = http_in(TAB_DATA, "/api/health", "get", "GET /api/health")
-b = pick("health", "summary.json")
-c = file_in(TAB_DATA, "读 summary.json", "")
-d = json_parse(TAB_DATA, "解析 summary")
+b = pick("health", "price_series.json")
+c = file_in(TAB_DATA, "读 price_series.json", "")
+d = json_parse(TAB_DATA, "解析 price_series")
 e = fn(TAB_DATA, "组装健康检查", r"""
 const s = msg.payload || {};
 msg.statusCode = 200;
@@ -456,12 +469,101 @@ wire(a, [b]); wire(b, [c]); wire(c, [d]); wire(d, [e]); wire(e, [r])
 
 catch(TAB_DATA, "捕获异常", ERR_FN)
 
-flows = [
-    {"id": TAB_DEV, "type": "tab", "label": "设备状态机", "disabled": False,
-     "info": "软件模拟储能设备 + 双向通信"},
-    {"id": TAB_DATA, "type": "tab", "label": "数据接口", "disabled": False,
-     "info": "5 个只读快照接口"},
-] + nodes
+# 只用 tab() 创建的 tab 节点，避免重复（早期版本在这里又追加了一份，导出会有 4 个 tab）
+_seen, flows = set(), []
+for _n in nodes:
+    if _n["id"] in _seen:
+        continue
+    _seen.add(_n["id"])
+    flows.append(_n)
+
+# ---------------- 命名与画布排布 ----------------
+
+def decorate(flows):
+    """给 http response 节点补名字，并给所有节点算画布坐标。
+
+    排布规则：同一 tab 内按"链路"分行——每条链路占一行，列位 = 链路深度。
+    这样导入编辑器后就是一条条横排的链路，不会全堆在左上角。
+    """
+    by_id = {n["id"]: n for n in flows}
+
+    # 1) http response 节点名字：回溯到上游 http in，用它的 url
+    for n in flows:
+        if n.get("type") != "http response" or n.get("name"):
+            continue
+        seen, stack, url = set(), [n["id"]], None
+        has_catch = False
+        while stack:
+            cur = stack.pop()
+            for cand in flows:
+                for outs in cand.get("wires") or []:
+                    if cur in outs and cand["id"] not in seen:
+                        seen.add(cand["id"])
+                        if cand.get("type") == "http in":
+                            url = cand["url"]
+                        elif cand.get("type") == "catch":
+                            has_catch = True
+                        else:
+                            stack.append(cand["id"])
+        if url:
+            n["name"] = "响应 " + url
+        elif has_catch:
+            n["name"] = "500 兜底"
+
+    # 2) 坐标
+    for tab_node in [n for n in flows if n.get("type") == "tab"]:
+        tid = tab_node["id"]
+        tab_nodes = [n for n in flows if n.get("z") == tid and n["type"] != "comment"]
+        inside = {n["id"]: n for n in tab_nodes}
+        incoming = {n["id"]: 0 for n in tab_nodes}
+        for n in tab_nodes:
+            for outs in n.get("wires") or []:
+                for t in outs:
+                    if t in incoming:
+                        incoming[t] += 1
+
+        # 链路深度：从入度为 0 的节点 BFS
+        depth, queue = {}, [(n["id"], 0) for n in tab_nodes if incoming[n["id"]] == 0]
+        while queue:
+            cur, d = queue.pop(0)
+            if cur in depth and depth[cur] <= d:
+                continue
+            depth[cur] = d
+            for outs in inside[cur].get("wires") or []:
+                for t in outs:
+                    if t in inside:
+                        queue.append((t, d + 1))
+
+        # 分行：每条链路一行，行号按根节点出现顺序
+        row_of, row = {}, 0
+        roots = [n["id"] for n in tab_nodes if incoming[n["id"]] == 0]
+        for root in roots:
+            if root in row_of:
+                continue
+            stack = [root]
+            while stack:
+                cur = stack.pop()
+                if cur in row_of:
+                    continue
+                row_of[cur] = row
+                for outs in inside[cur].get("wires") or []:
+                    for t in outs:
+                        if t in inside and t not in row_of:
+                            stack.append(t)
+            row += 1
+
+        for n in tab_nodes:
+            n["x"] = 180 + 240 * depth.get(n["id"], 0)
+            n["y"] = 190 + 130 * row_of.get(n["id"], row)
+
+        # 说明框放在链路上方
+        for n in flows:
+            if n.get("z") == tid and n["type"] == "comment":
+                n["x"], n["y"], n["w"] = 180, 40, 560
+    return flows
+
+
+flows = decorate(flows)
 
 out_path = "/Users/elsamajesty/pi-ctcp/flows.json"
 with open(out_path, "w", encoding="utf-8") as f:

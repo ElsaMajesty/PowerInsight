@@ -24,7 +24,12 @@ python3 ctcp/flows/make_flows.py            # 重新生成 powerinsight-flows.js
 2. **Deploy**（不点不生效）
 3. 浏览器打开 `http://127.0.0.1:1880/api/health` 看是否 `success: true`
 
-脚本里带 `layout()`，节点按"接口链路分行、列位固定"排布，导入后画布上就是清晰的一条条链路，不会全堆在左上角。
+脚本里的 `decorate()` 做两件事：把 http response 节点按上游 `http in` 自动命名成"响应 /api/xxx"；
+再按"一条链路一行、列位等于链路深度"算坐标。所以重跑脚本不会把画布冲成左上角一团，
+**编辑器里看到的排布就是这个脚本产出的**，不需要手工拖。
+
+`decorate()` 同时按 id 去重——早期版本在末尾又追加了一份 tab 节点，导出的 JSON 会有 4 个 tab，
+这个坑已经在脚本里修掉。
 
 ## 数据从哪来
 
@@ -35,6 +40,9 @@ python3 ctcp/flows/make_flows.py            # 重新生成 powerinsight-flows.js
   本地开发用 `PI_SNAPSHOT_DIR=~/pi-ctcp/snapshot`。
 - `file in` 节点必须设 `filenameType: "msg"` + `filename: "filename"`，路径拼接记得加括号保证优先级。
 - 换快照**不用重启**：每次请求都重新读文件。
+- 快照只需要 **4 个文件**（`map_nodes` / `price_series` / `supply_overview` / `price_forecast`）。
+  启动链与 `/api/health` 都从 `price_series.json` 取日期和均价，**不读 `summary.json`**；
+  `summary.json` 即使不存在也不影响任何接口（已实测）。
 
 ## 设备状态
 
