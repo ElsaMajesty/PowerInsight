@@ -1,30 +1,21 @@
-# Presentation slides 大纲（八个强制板块）
+# slides/
 
-总时长建议 12–15 分钟 + 演示 3 分钟。
+Deck for M3 and the live demo.
 
-| # | 板块 | 内容要点 | 负责人 |
-| --- | --- | --- | --- |
-| 1 | 产品介绍与用户场景 | 工商业用电大户 / 家庭用户；峰谷价差痛点；四个问题对应答案 | M1 |
-| 2 | 用户使用流程 | 打开 App → 看电价 → 看预测 → 设阈值 / 一键充电 → 设备响应 | M1 |
-| 3 | App 界面与导航 | 四个 Tab 截图；导航逻辑一句话（底部 Tab + 页面职责） | M2 |
-| 4 | Node-RED 流程 | 一张全 flow 截图 + 分段解释：init / status / command / price / summary / log | M5 |
-| 5 | API 文档 | 六个接口表（路径 / 方法 / 参数 / 返回字段）；两组真实 JSON 示例 | M5 |
-| 6 | 硬件说明 | **simulated**；状态机表（power × mode → currentPowerKw）；为何选模拟 | M6 |
-| 7 | 现场演示 | 链路图 + 三个演示动作；准备截图兜底 | M7 |
-| 8 | 组员分工 | 表格：CPD 2 人、CTCP 2 人、交付 1–2 人；每人一句负责内容 | M7 |
+## Eight mandatory sections
 
-## 每页必须有的东西
+1. product and users
+2. problem and market context
+3. system architecture (App / Node-RED / hardware)
+4. data and the data contract
+5. the four business pages, with screenshots
+6. device control and the two-way loop
+7. technical choices and trade-offs
+8. results, limits and next steps
 
-- 一页一个主张（标题即结论）
-- 代码截图不超过 15 行，重点圈出关键行
-- API 页必须出现 **真实返回 JSON**，不能是示意图
-- 最后一页放仓库链接 + QR 码
+## Files
 
-## 演讲分工建议
+- `slides/outline.md` — section outline and speaker notes
+- final deck exported as PDF next to the source
 
-1–2 页 M1；3 页 M2；4–5 页 M5；6 页 M6；7 页 M7 带现场演示；8 页 M7。
-所有人准备 30 秒自我介绍 + “我负责哪一块、它怎么接入全链路”。
-
-## 提交
-
-成品放 `slides/PowerInsight-slides.pdf`；源文件（Keynote / PPTX）也一起提交，文件名同上。
+Rule: no slide without a number on it. Every claim about data must be reproducible from the repository.

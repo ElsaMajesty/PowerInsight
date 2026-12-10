@@ -1,59 +1,58 @@
-# PowerInsight Web 版（Release v1.1.0）
+# PowerInsight web release (v1.1.0)
 
-浏览器直接打开的版本：登录页 + 四个界面（地图 / 电价 / 供需 / 预测），
-和 Expo App（`cpd/`）用同一套接口、同一套口径、同一套配色。
+The version you can open straight in a browser: sign-in plus four views (map / prices / supply / forecast), sharing the same endpoints, metric definitions and colour system as the Expo app in `cpd/`.
 
-零第三方依赖：没有 React、没有 ECharts、没有地图 SDK。图表是自绘 canvas，
-地图是经纬度归一化散点，全部同源访问 `server/app.py`。
+No third-party dependencies: no React, no ECharts, no map SDK. Charts are drawn on canvas, the map is a lon/lat-normalised scatter plot, and everything calls `server/app.py` same-origin.
 
-## 跑起来
+## Running
 
 ```bash
-python3 etl/build_db.py --fresh --lean   # 建库（已建过就跳过）
-python3 server/app.py                    # 起服务，默认 127.0.0.1:1881
-# 浏览器打开 http://127.0.0.1:1881
+python3 etl/build_db.py --fresh --lean   # build the database (skip if it exists)
+python3 server/app.py                    # start the service, 127.0.0.1:1881 by default
+# open http://127.0.0.1:1881
 ```
 
-`server/app.py` 启动时会把 `web/` 挂成静态根，所以不需要另开前端服务器，也不会有跨域。
+`server/app.py` mounts `web/` as its static root, so there is no separate frontend server and no CORS.
 
-## 目录
+On macOS the bundle script also ships `Start PowerInsight.command`, which builds the database if missing, starts the service and opens the browser in one double-click.
+
+## Layout
 
 ```
 web/
-├── index.html   登录/注册、顶栏（日期 + 用户菜单）、四页签、改密弹窗
-├── app.js       接口封装 + 四个视图 + canvas 折线/散点 + tooltip
-├── styles.css   深色配色、卡片、KPI、表格、响应式
+├── index.html   sign-in / register, header (date + user menu), four tabs, change-password modal
+├── app.js       API wrapper + four views + canvas line/scatter charts + tooltips
+├── styles.css   dark palette, cards, KPIs, tables, responsive rules
 └── favicon.svg
 ```
 
-## 功能对照
+## Feature map
 
-| 位置 | 做什么 |
+| Where | What it does |
 | --- | --- |
-| 登录页 | 登录 / 注册双 Tab；注册要显示名；错误码翻成中文提示 |
-| 顶栏「最新」 | 跳到库里最后一天（不晚于今天） |
-| 顶栏日期 | 原生 `<input type=date>`，只接受库里存在的 2557 天 |
-| 用户菜单 | 修改密码、退出登录；登录态存 localStorage，7 天有效 |
-| 地图 | 5 个 KPI + 37 节点散点（颜色=当日均价、红圈=阻塞、点击选中）+ 单节点 96 点曲线 + 节点×时点热力图 + 分地市机组排行 + 机组类型环图 + 分集团装机排行 + 节点明细表 |
-| 电价 | 全品类/新能源/火电 × 96/24 点；日前 vs 实时双线（图例可点隐藏）+ 价差曲线 + 价差结构环图 + 节点电价热力图 + 中长期分时段成交柱状 + 逐日融合成交 + 煤价与港口库存 |
-| 供需 | 日前/实时六线（负荷/风/光/水/非市场化火电/出清空间，图例可开关）+ 电源结构堆叠 + 出清空间曲线 + 断面阻塞排行柱状与明细表 + 气象 11 要素 10 城切换 + 用电预测偏差 + 月度供需表 |
-| 预测 | 多日 4 天 / 旬度 10 天 / 月度 31 天三档切；目标日 KPI；逐日汇总表点击换曲线；预测精度回测（MAPE/偏差）；相似日 Top10 |
-| 顶栏「导出日报」 | 按当日数据生成 Markdown 日报并下载 |
+| Sign-in | Sign in / register tabs; registration asks for a display name; server error codes become readable messages |
+| Header "Latest" | jumps to the last day in the database (never later than today) |
+| Header date | native `<input type=date>`, limited to the 2557 days present in the database |
+| User menu | change password, sign out; the session lives in localStorage for 7 days |
+| Map | 5 KPIs, 37-node scatter (colour = daily average, red ring = congested, click to select), single-node 96-point curve, node x time heatmap, units by city, capacity by unit type donut, capacity by group, node detail table |
+| Prices | all / renewables / thermal x 96 / 24 points; day-ahead vs real-time lines with a clickable legend, spread curve, spread composition donut, nodal price heatmap, mid-term trade by period (bars), daily blended trade, coal price and port stock |
+| Supply | six day-ahead / real-time series (load, wind, solar, hydro, non-market thermal, clearing space) with toggleable legend, generation mix stack, clearing space curve, congestion ranking bars and detail table, weather (11 elements x 10 cities), demand forecast deviation, monthly supply-demand table |
+| Forecast | 4-day / 10-day / 31-day modes, target-day KPIs, daily summary table (click a row to switch the curve), accuracy backtest (MAPE / bias), similar-day top 10 |
+| Header "Daily report" | builds a Markdown report for the selected day and downloads it |
 
-深链：`/#view=price`、`/#view=supply`、`/#view=forecast` 直接落到对应页签。
+Deep links: `/#view=price`, `/#view=supply`, `/#view=forecast` open straight on that tab.
 
-## 自检
+## Self-check
 
-用真实浏览器跑过一轮交互回归（登录失败提示 → 登录成功 → 四页签切换 → 切日期 →
-改密弹窗开关 → 退出 → 注册新号 → 深链），20 项全过。
+A full browser interaction regression was run (failed sign-in message → sign-in → tab switching → date change → change-password modal open/close → sign-out → registration → deep link), 20 checks passing.
 
 ```bash
-bash scripts/api_smoke.sh        # 21 数据接口 + 4 认证接口，26 项
-bash scripts/release_web.sh      # 打包 dist/powerinsight-web-<版本>.zip
+bash scripts/api_smoke.sh        # 24 data endpoints + 4 auth endpoints, 29 checks
+bash scripts/release_web.sh      # packs dist/powerinsight-web-<version>.zip
 ```
 
-## 约束
+## Constraints
 
-- 只读展示，不在前端做任何统计计算；口径全部在离线 Python 里算好入库
-- 不引入云端地图/图表服务，断网也能跑（只要本机数据库在）
-- 颜色、卡片、KPI 与 App 保持一致，答辩时两端口径不会互相打脸
+- Display only: no statistics are computed in the browser. Every metric is computed offline in Python and stored in the database.
+- No cloud map or chart services; it runs offline as long as the local database is present.
+- Colours, cards and KPIs match the app, so the two frontends never tell different stories during the defence.

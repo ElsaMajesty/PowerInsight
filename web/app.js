@@ -1,8 +1,9 @@
-/* PowerInsight Web 版（Release v1.1）
- * 同源调用 server/app.py 的 24 个数据接口 + 4 个认证接口，自绘 canvas 图表，零第三方依赖。
- * 四个界面与 modules/ 的四个板块对应：地图 / 电价 / 供需 / 预测。
- * 口径与图表类型对齐 analytics/ 原页面（供需态势、气象与机组、现货与节点电价、
- * 断面阻塞、电价预测与相似日、用户用电偏差、自动报告）。
+/* PowerInsight Web app (Release v1.1)
+ * Same-origin calls to the 24 data endpoints + 4 auth endpoints of server/app.py.
+ * Charts are hand-drawn on canvas; no third-party libraries.
+ * The four views mirror the four modules/ blocks: map / price / supply / forecast,
+ * following the original analytics/ pages (supply-demand, weather & units, spot & node prices,
+ * congestion, price forecast & similar days, load deviation, daily report).
  */
 (() => {
   'use strict';
@@ -18,6 +19,83 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+  const NAME_EN = {
+    '榆林': 'Yulin', '延安': "Yan'an", '咸阳': 'Xianyang', '渭南': 'Weinan', '安康': 'Ankang',
+    '宝鸡': 'Baoji', '汉中': 'Hanzhong', '商洛': 'Shangluo', '西安': "Xi'an", '铜川': 'Tongchuan',
+    '陕北': 'Northern Shaanxi', '关中': 'Guanzhong', '陕南': 'Southern Shaanxi',
+    '燃煤': 'Coal', '热电联产': 'CHP', '循环流化床': 'CFB', '燃气': 'Gas', '生物质': 'Biomass',
+    '水电': 'Hydro', '风电': 'Wind', '光伏': 'Solar', '未到日': 'Not yet due', '缺数据': 'No actuals'
+  };
+  const PLACE_EN = {
+    '丹江': "Danjiang",
+    '凤翔': "Fengxiang",
+    '咸阳': "Xianyang",
+    '商洛': "Shangluo",
+    '大荔': "Dali",
+    '子长': "Zichang",
+    '安康': "Ankang",
+    '定边': "Dingbian",
+    '宝鸡': "Baoji",
+    '富县': "Fuxian",
+    '府谷': "Fugu",
+    '延安': "Yan'an",
+    '彬长': "Binchang",
+    '旬阳': "Xunyang",
+    '榆林': "Yulin",
+    '横山': "Hengshan",
+    '汉中': "Hanzhong",
+    '洛川': "Luochuan",
+    '渭南': "Weinan",
+    '灞桥': "Baqiao",
+    '照金': "Zhaojin",
+    '甘泉': "Ganquan",
+    '略阳': "Lueyang",
+    '神木': "Shenmu",
+    '米脂': "Mizhi",
+    '绥德': "Suide",
+    '蒲城': "Pucheng",
+    '蜀河': "Shuhe",
+    '西安北': "Xi'an North",
+    '西安南': "Xi'an South",
+    '铜川': "Tongchuan",
+    '锦界': "Jinjie",
+    '长武': "Changwu",
+    '靖边': "Jingbian",
+    '韩城': "Hancheng",
+    '麟游': "Linyou",
+    '黄陵': "Huangling",
+    '华电': "Huadian",
+    '华能': "Huaneng",
+    '国源': "Guoyuan", '国能': "Guoneng",
+    '大唐': "Datang",
+    '山东信发': "Shandong Xinfa",
+    '陕投': "Shaanxi Inv.",
+    '京能': "Beijing Energy",
+    '有色': "Nonferrous"
+  };
+  const TR = {
+    ...NAME_EN, ...PLACE_EN,
+    '乾县': 'Qianxian', '云谷': 'Yungu', '沙当': 'Shadang', '营盘': 'Yingpan', '方城': 'Fangcheng',
+    '断面': ' section', '双回': ' double-circuit', '下网': ' draw-down', '上网': ' injection',
+    '主变': ' main transformer', '主网': ' main grid', '线': ' line',
+    '素当': 'Sudang', '万泉': 'Wanquan', '西庄': 'Xizhuang', '倒送': ' reverse flow',
+    '工业': 'Industrial', '冶炼': 'Smelting', '商业': 'Commercial', '酒店': 'Hotel', '光伏': 'PV', '水务': 'Water utility',
+  };
+  const TR_KEYS = Object.keys(TR).sort((a, b) => b.length - a.length);
+  const en = (v) => {
+    if (!v) return '';
+    const str = String(v);
+    if (NAME_EN[str]) return NAME_EN[str];
+    if (!/[\u4e00-\u9fa5]/.test(str)) return str;
+    const bare = str.replace(/市$/, '');
+    if (NAME_EN[bare]) return NAME_EN[bare];
+    let out = str;
+    TR_KEYS.forEach((k) => { out = out.split(k).join(TR[k]); });
+    return out.replace(/变/g, '').replace(/\s+/g, ' ').trim();
+  };
+
+  const CAT_LABEL = { '全部类型': 'All', '新能源': 'Renewables', '火电': 'Thermal' };
 
   const state = {
     token: localStorage.getItem('pi_token') || '',
@@ -43,15 +121,15 @@
   });
 
   const ERROR_TEXT = {
-    NO_DATA: '该日期没有数据', AUTH_FAILED: '账号或密码不正确', AUTH_REQUIRED: '未登录或登录已过期',
-    USER_EXISTS: '这个账号已被注册', ACCOUNT_DISABLED: '账号已被停用', REGISTER_CLOSED: '本机已关闭注册',
-    INVALID_PARAM: '参数不合法', NETWORK: '连不上数据服务', TIMEOUT: '请求超时',
+    NO_DATA: 'No data for this date', AUTH_FAILED: 'Incorrect username or password', AUTH_REQUIRED: 'Not signed in, or the session has expired',
+    USER_EXISTS: 'This username is already taken', ACCOUNT_DISABLED: 'This account has been disabled', REGISTER_CLOSED: 'Registration is disabled on this host',
+    INVALID_PARAM: 'Invalid parameters', NETWORK: 'Cannot reach the data service', TIMEOUT: 'Request timed out',
   };
 
   class ApiErr extends Error {
     constructor(payload) {
       const err = (payload && payload.error) || {};
-      super(err.message || '请求失败');
+      super(err.message || 'Request failed');
       this.code = err.code || 'UNKNOWN';
       this.status = (payload && payload.status) || 0;
     }
@@ -67,13 +145,13 @@
     try {
       res = await fetch(path + qs, { headers: state.token ? { Authorization: `Bearer ${state.token}` } : {} });
     } catch (e) {
-      throw new ApiErr({ error: { code: 'NETWORK', message: '连不上数据服务，确认 python3 server/app.py 在跑' } });
+      throw new ApiErr({ error: { code: 'NETWORK', message: 'Cannot reach the data service - check that python3 server/app.py is running' } });
     }
     let json = null;
     try {
       json = await res.json();
     } catch (e) {
-      throw new ApiErr({ error: { code: 'BAD_JSON', message: `响应不是 JSON（HTTP ${res.status}）` }, status: res.status });
+      throw new ApiErr({ error: { code: 'BAD_JSON', message: `Response is not JSON (HTTP ${res.status})` }, status: res.status });
     }
     if (!res.ok || json.success === false) {
       const err = new ApiErr(json);
@@ -93,7 +171,7 @@
         body: JSON.stringify(body || {}),
       });
     } catch (e) {
-      throw new ApiErr({ error: { code: 'NETWORK', message: '连不上数据服务' } });
+      throw new ApiErr({ error: { code: 'NETWORK', message: 'Cannot reach the data service' } });
     }
     const json = await res.json().catch(() => ({}));
     if (!res.ok || json.success === false) {
@@ -104,7 +182,7 @@
     return json;
   }
 
-  // ------------------------------------------------------------ 通用件
+  // ------------------------------------------------------------ shared helpers
   const notice = (text, isErr) => `<div class="notice${isErr ? ' err' : ''}">${esc(text)}</div>`;
 
   const kpi = (label, value, unit, tone) => `<div class="kpi"><div class="kpi-label">${esc(label)}</div>
@@ -135,7 +213,7 @@
     }).join('')}</div>`;
   }
 
-  // ------------------------------------------------------------ 图表
+  // ------------------------------------------------------------ charts
   function setupCanvas(canvas, height) {
     const dpr = window.devicePixelRatio || 1;
     const w = canvas.parentElement.clientWidth || 600;
@@ -161,7 +239,7 @@
       const count = (o.labels && o.labels.length) || series.reduce((m, s) => Math.max(m, s.data.length), 0);
       if (!count || !series.length) {
         ctx.fillStyle = C.muted; ctx.font = '12px -apple-system, sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText(o.emptyText || '暂无数据', w / 2, h / 2);
+        ctx.fillText(o.emptyText || 'No data', w / 2, h / 2);
         canvas._scale = null;
         return;
       }
@@ -314,7 +392,7 @@
       const total = items.reduce((s, it) => s + (Number(it.value) || 0), 0);
       if (!total) {
         ctx.fillStyle = C.muted; ctx.font = '12px -apple-system, sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('暂无数据', w / 2, h / 2);
+        ctx.fillText('No data', w / 2, h / 2);
         return;
       }
       const cx = h / 2 + 6; const cy = h / 2;
@@ -374,7 +452,7 @@
       const cols = o.colCount;
       if (!rows.length || !cols) {
         ctx.fillStyle = C.muted; ctx.font = '12px -apple-system, sans-serif'; ctx.textAlign = 'center';
-        ctx.fillText('暂无数据', w / 2, h / 2);
+        ctx.fillText('No data', w / 2, h / 2);
         return;
       }
       const padL = 66; const padT = 6; const padB = 18; const padR = 8;
@@ -419,8 +497,8 @@
       const r = Math.floor((e.clientY - rect.top - g.padT) / g.ch);
       if (c < 0 || r < 0 || c >= g.cols || r >= g.rows.length) { tip.hidden = true; return; }
       const v = g.values[r] ? g.values[r][c] : null;
-      tip.innerHTML = `<div style="color:${C.muted};margin-bottom:3px">${esc(g.rows[r])} · 第 ${c + 1} 点</div>
-        <div class="t-row"><span>数值</span><b>${num(v, 1)}${o.unit || ''}</b></div>`;
+      tip.innerHTML = `<div style="color:${C.muted};margin-bottom:3px">${esc(g.rows[r])} · point ${c + 1}</div>
+        <div class="t-row"><span>Value</span><b>${num(v, 1)}${o.unit || ''}</b></div>`;
       tip.hidden = false;
       tip.style.left = `${e.clientX}px`;
       tip.style.top = `${e.clientY - 8}px`;
@@ -441,6 +519,7 @@
       const minLat = Math.min(...lats); const maxLat = Math.max(...lats);
       const X = (v) => pad + ((v - minLng) / (maxLng - minLng || 1)) * (w - pad * 2);
       const Y = (v) => h - pad - ((v - minLat) / (maxLat - minLat || 1)) * (h - pad * 2);
+      const boxes = [];
       const topNames = new Set(nodes.slice().sort((a, b) => (Number(b.avg_price) || 0) - (Number(a.avg_price) || 0)).slice(0, 5).map((n) => n.name));
       nodes.forEach((n) => {
         const avg = Number(n.avg_price) || 0;
@@ -453,9 +532,19 @@
           ctx.strokeStyle = 'rgba(214,40,40,.75)'; ctx.lineWidth = 1.4; ctx.stroke();
         }
         if (on || topNames.has(n.name)) {
-          ctx.fillStyle = on ? C.text : C.dim;
+          const text = en(n.name);
           ctx.font = `${on ? '600 ' : ''}11px -apple-system, sans-serif`;
-          ctx.fillText(n.name, X(n.lng) + 9, Y(n.lat) + 4);
+          const tw = ctx.measureText(text).width;
+          let lx = X(n.lng) + 9;
+          let ly = Y(n.lat) + 4;
+          const hits = (bx, by) => boxes.some((b) => bx < b.x + b.w + 3 && bx + tw > b.x - 3 && by - 10 < b.y + 3 && by > b.y - 12);
+          let guard = 0;
+          while (hits(lx, ly) && guard < 6) { ly -= 13; guard += 1; }
+          lx = Math.min(lx, w - tw - 4);
+          ly = Math.max(ly, 12);
+          boxes.push({ x: lx, y: ly, w: tw });
+          ctx.fillStyle = on ? C.text : C.dim;
+          ctx.fillText(text, lx, ly);
         }
       });
       canvas._map = { X, Y, nodes };
@@ -478,7 +567,7 @@
     };
   }
 
-  // ------------------------------------------------------------ 地图页
+  // ------------------------------------------------------------ map view
   async function viewMap(root) {
     const date = state.date;
     const [ov, nd, heatData] = await Promise.all([
@@ -497,50 +586,50 @@
 
     root.innerHTML = `
       <div class="kpis">
-        ${kpi('统调机组', num(o.totalUnits), '台')}
-        ${kpi('装机容量', num(o.totalCapacityMw), 'MW')}
-        ${kpi('开机占比', num(o.openRatio, 1), '%', C.good)}
-        ${kpi('节点均价', num(cur.avg_price || o.avgPrice, 1), '元/MWh')}
-        ${kpi('阻塞节点', `${num(blocked)} / ${nodes.length}`, '', C.accent)}
+        ${kpi('Units', num(o.totalUnits), ' units')}
+        ${kpi('Installed capacity', num(o.totalCapacityMw), 'MW')}
+        ${kpi('Units online', num(o.openRatio, 1), '%', C.good)}
+        ${kpi('Avg node price', num(cur.avg_price || o.avgPrice, 1), 'CNY/MWh')}
+        ${kpi('Congested nodes', `${num(blocked)} / ${nodes.length}`, '', C.accent)}
       </div>
 
       <div class="split">
-        ${card('节点分布', '真实经纬度归一化，颜色=当日均价；点击圆点查看曲线', `
+        ${card('Node map', 'Real lon/lat normalised; colour = daily average; click a dot for its curve', `
           <div class="chart-box"><canvas id="mapCanvas"></canvas></div>
           <div class="map-legend"><span><i style="background:${C.primary}"></i>&lt; 280</span>
             <span><i style="background:${C.accent}"></i>280–400</span>
             <span><i style="background:${C.bad}"></i>≥ 400</span>
-            <span><i class="ring"></i>红圈=阻塞</span></div>`)}
-        ${card(state.mapNode || '单节点曲线', `${esc(cur.city || '')} · ${esc(cur.region || '')} · ${esc(cur.voltage || '')}`, `
+            <span><i class="ring"></i>red ring = congested</span></div>`)}
+        ${card(en(state.mapNode) || 'Node curve', `${esc(en(cur.city))} · ${esc(en(cur.region))} · ${esc(cur.voltage || '')}`, `
           <div class="chart-box"><canvas id="nodeCanvas"></canvas></div>
           <div class="rows">
-            <div class="row"><span class="row-label">当日最高</span><span class="row-value">${num(cur.max_price, 1)} 元/MWh</span></div>
-            <div class="row"><span class="row-label">当日最低</span><span class="row-value">${num(cur.min_price, 1)} 元/MWh</span></div>
-            <div class="row"><span class="row-label">当日均价</span><span class="row-value">${num(cur.avg_price, 1)} 元/MWh</span></div>
-            <div class="row"><span class="row-label">阻塞标记</span><span class="row-value">${cur.congested ? '阻塞' : '正常'}</span></div>
+            <div class="row"><span class="row-label">Daily high</span><span class="row-value">${num(cur.max_price, 1)} CNY/MWh</span></div>
+            <div class="row"><span class="row-label">Daily low</span><span class="row-value">${num(cur.min_price, 1)} CNY/MWh</span></div>
+            <div class="row"><span class="row-label">Daily average</span><span class="row-value">${num(cur.avg_price, 1)} CNY/MWh</span></div>
+            <div class="row"><span class="row-label">Congestion</span><span class="row-value">${cur.congested ? 'Congested' : 'Normal'}</span></div>
           </div>`)}
       </div>
 
-      ${card('节点电价热力图 · 节点 × 时点', '纵轴 37 个节点（按均价排序），横轴 96 点；越暖越贵', `
+      ${card('Node price heatmap · node × time', '37 nodes sorted by average price; warmer means more expensive', `
         <div class="chart-box"><canvas id="heatCanvas"></canvas></div>`)}
 
       <div class="split">
-        ${card('分地市机组', '机组数（台）', `
-          ${barList((ov.cities || []).map((c) => ({ label: c.city, value: c.units })), { unit: ' 台' })}
-          <div class="card-sub" style="margin-top:8px">开机率：${(ov.cities || []).map((c) => `${esc(c.city)} ${num(c.open_rate, 1)}%`).join(' · ')}</div>`)}
-        ${card('机组类型结构', '按装机容量占比', `<div class="chart-box"><canvas id="typeDonut"></canvas></div>`)}
+        ${card('Units by city', 'Unit count', `
+          ${barList((ov.cities || []).map((c) => ({ label: en(c.city), value: c.units })), { unit: '' })}
+          <div class="card-sub" style="margin-top:8px">Online rate: ${(ov.cities || []).map((c) => `${esc(en(c.city))} ${num(c.open_rate, 1)}%`).join(' · ')}</div>`)}
+        ${card('Capacity by unit type', 'Share of installed capacity', `<div class="chart-box"><canvas id="typeDonut"></canvas></div>`)}
       </div>
 
-      ${card('分集团装机与开机', '按装机容量排序，单位 MW', `
-        ${barList((ov.groups || []).map((g) => ({ label: g.grp, value: g.capacity_mw, color: C.good })), { unit: ' MW' })}`)}
+      ${card('Capacity and online units by group', 'Sorted by installed capacity, MW', `
+        ${barList((ov.groups || []).map((g) => ({ label: en(g.grp), value: g.capacity_mw, color: C.good })), { unit: ' MW' })}`)}
 
-      ${card('节点列表', '按当日均价排序，点击切换上方曲线', `
-        ${table(['节点', '区域', '电压', '均价', '最高', '最低', '状态'],
+      ${card('Node list', 'Sorted by daily average; click a row to switch the chart', `
+        ${table(['Node', 'Region', 'Voltage', 'Average', 'High', 'Low', 'Status'],
     nodes.map((n) => [
-      `<button class="link" data-node="${esc(n.name)}">${esc(n.name)}</button>`,
-      `${esc(n.city || '')} ${esc(n.region || '')}`, esc(n.voltage || ''),
+      `<button class="link" data-node="${esc(n.name)}">${esc(en(n.name))}</button>`,
+      `${esc(en(n.city))} ${esc(en(n.region))}`, esc(n.voltage || ''),
       num(n.avg_price, 1), num(n.max_price, 1), num(n.min_price, 1),
-      n.congested ? '<span class="badge">阻塞</span>' : '—',
+      n.congested ? '<span class="badge">Congested</span>' : '—',
     ]), { max: 420 })}`)}
     `;
 
@@ -551,7 +640,7 @@
 
     const nodeCanvas = $('#nodeCanvas', root);
     chart(nodeCanvas, {
-      series: [{ label: state.mapNode || '', color: C.primary, data: (curve.series || []).map((p) => p.price) }],
+      series: [{ label: en(state.mapNode) || '', color: C.primary, data: (curve.series || []).map((p) => p.price) }],
       labels: timeLabels((curve.series || []).length || 96),
       height: 208,
       zeroBased: true,
@@ -559,16 +648,16 @@
     bindTip(nodeCanvas);
 
     heat($('#heatCanvas', root), {
-      rowLabels: heatData.nodes,
+      rowLabels: (heatData.nodes || []).map(en),
       colCount: (heatData.times || []).length,
       colLabels: heatData.times,
       values: heatData.grid,
       height: 340,
-      unit: ' 元/MWh',
+      unit: ' CNY/MWh',
     });
 
     donut($('#typeDonut', root), (ov.types || []).map((t, i) => ({
-      label: t.unit_type || t.typ || t.type || t.name || '其他',
+      label: en(t.unit_type || t.typ || t.type || t.name) || 'Other',
       value: t.capacity_mw || t.capacityMw || 0,
       color: [C.primary, C.accent, C.good, C.tie, C.wind][i % 5],
     })), { height: 190, centerLabel: num(o.totalCapacityMw), centerSub: 'MW' });
@@ -582,7 +671,7 @@
     });
   }
 
-  // ------------------------------------------------------------ 电价页
+  // ------------------------------------------------------------ price view
   async function viewPrice(root) {
     const date = state.date;
     const month = date.slice(0, 7);
@@ -603,51 +692,51 @@
     root.innerHTML = `
       <div class="card-head" style="margin-bottom:10px">
         <div class="seg-row">${seg('cat', [
-    { key: '全部类型', label: '全部' }, { key: '新能源', label: '新能源' }, { key: '火电', label: '火电' },
+    { key: '全部类型', label: 'All' }, { key: '新能源', label: 'Renewables' }, { key: '火电', label: 'Thermal' },
   ], state.price.category)}
-        ${seg('pts', [{ key: 96, label: '96 点' }, { key: 24, label: '24 点' }], state.price.points)}</div>
-        <span class="badge">${esc(sp.date)} · ${num(sp.points)} 点</span>
+        ${seg('pts', [{ key: 96, label: '96 pts' }, { key: 24, label: '24 pts' }], state.price.points)}</div>
+        <span class="badge">${esc(sp.date)} · ${num(sp.points)} pts</span>
       </div>
 
       <div class="kpis">
-        ${kpi('日前均价', num(sum.da_price, 1), '元/MWh', C.primary)}
-        ${kpi('实时均价', num(sum.rt_price, 1), '元/MWh', C.good)}
-        ${kpi('日前电量', num(sum.da_energy, 0), 'MWh')}
-        ${kpi('实时电量', num(sum.rt_energy, 0), 'MWh')}
-        ${kpi('早高峰', num(sum.morning_price, 1), '元/MWh')}
-        ${kpi('午间', num(sum.noon_price, 1), '元/MWh', C.accent)}
-        ${kpi('晚高峰', num(sum.evening_price, 1), '元/MWh', C.bad)}
+        ${kpi('DA average', num(sum.da_price, 1), 'CNY/MWh', C.primary)}
+        ${kpi('RT average', num(sum.rt_price, 1), 'CNY/MWh', C.good)}
+        ${kpi('DA volume', num(sum.da_energy, 0), 'MWh')}
+        ${kpi('RT volume', num(sum.rt_energy, 0), 'MWh')}
+        ${kpi('Morning peak', num(sum.morning_price, 1), 'CNY/MWh')}
+        ${kpi('Midday', num(sum.noon_price, 1), 'CNY/MWh', C.accent)}
+        ${kpi('Evening peak', num(sum.evening_price, 1), 'CNY/MWh', C.bad)}
       </div>
 
-      ${card('出清价格曲线 · 日前 vs 实时', `${state.price.category} · ${num(sp.points)} 点`, `
+      ${card('Clearing price · day-ahead vs real-time', `${CAT_LABEL[state.price.category] || state.price.category} · ${num(sp.points)} pts`, `
         <div class="chart-box"><canvas id="spotCanvas"></canvas></div>
         <div id="spotLegend"></div>`)}
 
       <div class="split">
-        ${card('日前 − 实时价差', `正 ${num(st.positive, 0)} 点 · 负 ${num(st.negative, 0)} 点 · 零 ${num(st.zero, 0)} 点`, `
+        ${card('Day-ahead − real-time spread', `positive ${num(st.positive, 0)} · negative ${num(st.negative, 0)} · zero ${num(st.zero, 0)}`, `
           <div class="chart-box"><canvas id="spreadCanvas"></canvas></div>
           <div class="rows">
-            <div class="row"><span class="row-label">最大价差</span><span class="row-value">${num(st.max, 1)}</span></div>
-            <div class="row"><span class="row-label">最小价差</span><span class="row-value">${num(st.min, 1)}</span></div>
+            <div class="row"><span class="row-label">Max spread</span><span class="row-value">${num(st.max, 1)}</span></div>
+            <div class="row"><span class="row-label">Min spread</span><span class="row-value">${num(st.min, 1)}</span></div>
           </div>`)}
-        ${card('价差结构', '按点数占比', `<div class="chart-box"><canvas id="spreadDonut"></canvas></div>`)}
+        ${card('Spread composition', 'Share of settlement points', `<div class="chart-box"><canvas id="spreadDonut"></canvas></div>`)}
       </div>
 
-      ${card('节点电价热力图 · 节点 × 时点', '横轴 96 点，纵轴按当日均价排序', `
+      ${card('Node price heatmap · node × time', '96 points per day; nodes sorted by daily average', `
         <div class="chart-box"><canvas id="priceHeat"></canvas></div>`)}
 
       <div class="split">
-        ${card(`中长期分时段成交 · ${month}`, '24 个时段电量与均价', `
+        ${card(`Mid-term trade by period · ${month}`, 'Volume and average price for 24 periods', `
           <div class="chart-box"><canvas id="tradeBar"></canvas></div>
           <div class="rows">
-            <div class="row"><span class="row-label">成交电量</span><span class="row-value">${num(trade.summary && trade.summary.volume, 0)} MWh</span></div>
-            <div class="row"><span class="row-label">加权均价</span><span class="row-value">${num(trade.summary && trade.summary.price, 1)} 元/MWh</span></div>
+            <div class="row"><span class="row-label">Traded volume</span><span class="row-value">${num(trade.summary && trade.summary.volume, 0)} MWh</span></div>
+            <div class="row"><span class="row-label">Weighted average</span><span class="row-value">${num(trade.summary && trade.summary.price, 1)} CNY/MWh</span></div>
           </div>`)}
-        ${card('逐日融合成交', '加权均价（元/MWh）', `
+        ${card('Daily blended trade', 'Weighted average (CNY/MWh)', `
           <div class="chart-box"><canvas id="fusedCanvas"></canvas></div>`)}
       </div>
 
-      ${card(`煤价与库存 · ${month}`, '各热值现货价 + 港口库存（右轴缩放为虚线）', `
+      ${card(`Coal price and stock · ${month}`, 'Spot price by calorific value + port stock (scaled, dashed)', `
         <div class="chart-box"><canvas id="coalCanvas"></canvas></div>
         <div id="coalLegend"></div>`)}
     `;
@@ -655,8 +744,8 @@
     const spotCanvas = $('#spotCanvas', root);
     chart(spotCanvas, {
       series: [
-        { label: '日前', color: C.primary, data: da.values || [], width: 2 },
-        { label: '实时', color: C.good, data: rt.values || [], width: 1.6 },
+        { label: 'Day-ahead', color: C.primary, data: da.values || [], width: 2 },
+        { label: 'Real-time', color: C.good, data: rt.values || [], width: 1.6 },
       ],
       labels: da.times || timeLabels(sp.points),
       height: 250,
@@ -669,7 +758,7 @@
 
     const spCanvas = $('#spreadCanvas', root);
     chart(spCanvas, {
-      series: [{ label: '价差', color: C.accent, data: (spread.series || []).map((p) => p.spread) }],
+      series: [{ label: 'Spread', color: C.accent, data: (spread.series || []).map((p) => p.spread) }],
       labels: (spread.series || []).map((p) => p.time),
       height: 190,
       zeroBased: true,
@@ -677,28 +766,28 @@
     bindTip(spCanvas);
 
     donut($('#spreadDonut', root), [
-      { label: '正价差', value: st.positive || 0, color: C.bad },
-      { label: '负价差', value: st.negative || 0, color: C.good },
-      { label: '零价差', value: st.zero || 0, color: C.muted },
+      { label: 'Positive spread', value: st.positive || 0, color: C.bad },
+      { label: 'Negative spread', value: st.negative || 0, color: C.good },
+      { label: 'Zero spread', value: st.zero || 0, color: C.muted },
     ], {
       height: 190,
       centerLabel: num((st.positive || 0) + (st.negative || 0) + (st.zero || 0)),
-      centerSub: '点数',
+      centerSub: 'points',
     });
 
     heat($('#priceHeat', root), {
-      rowLabels: heatData.nodes,
+      rowLabels: (heatData.nodes || []).map(en),
       colCount: (heatData.times || []).length,
       colLabels: heatData.times,
       values: heatData.grid,
       height: 300,
-      unit: ' 元/MWh',
+      unit: ' CNY/MWh',
     });
 
     const periods = (trade.periods || []).filter((p) => p.trade_type === '汇总数据');
     chart($('#tradeBar', root), {
       bars: true,
-      series: [{ label: '电量', color: C.primary, data: periods.map((p) => p.volume) }],
+      series: [{ label: 'Volume', color: C.primary, data: periods.map((p) => p.volume) }],
       labels: periods.map((p) => (p.period || '').slice(0, 5)),
       height: 190,
       zeroBased: true,
@@ -706,7 +795,7 @@
 
     const fusedCanvas = $('#fusedCanvas', root);
     chart(fusedCanvas, {
-      series: [{ label: '加权均价', color: C.accent, data: (trade.fused || []).map((f) => f.weighted_avg) }],
+      series: [{ label: 'Weighted average', color: C.accent, data: (trade.fused || []).map((f) => f.weighted_avg) }],
       labels: (trade.fused || []).map((f) => (f.date || '').slice(5)),
       height: 190,
     });
@@ -722,7 +811,7 @@
     if (stock.length && coalSeries.length) {
       const maxStock = Math.max(...stock);
       const scale = Math.max(...coalSeries[0].data) / (maxStock || 1);
-      coalSeries.push({ label: '港口库存(缩放)', color: C.muted, data: stock.map((v) => v * scale), dashed: true });
+      coalSeries.push({ label: 'Port stock (scaled)', color: C.muted, data: stock.map((v) => v * scale), dashed: true });
     }
     const coalCanvas = $('#coalCanvas', root);
     chart(coalCanvas, {
@@ -745,7 +834,7 @@
     });
   }
 
-  // ------------------------------------------------------------ 供需页
+  // ------------------------------------------------------------ supply view
   async function viewSupply(root) {
     const date = state.date;
     const [so, cg, wx, ld, ms] = await Promise.all([
@@ -762,81 +851,81 @@
     const picked = cities.filter((c) => c.element === el).sort((a, b) => b.avg_value - a.avg_value);
     const elements = Array.from(new Set(cities.map((c) => c.element)));
     const elLabel = {
-      temperature: '气温 ℃', windSpeed: '风速 m/s', irradiance: '辐照 W/m²', humidity: '湿度 %',
-      precipitationProb: '降水概率 %', pressure: '气压 hPa', cloudCover: '云量 %',
-      rainfall: '降水量 mm', windDirection: '风向 °', dewPoint: '露点 ℃', feelsLike: '体感 ℃',
+      temperature: 'Air temp °C', windSpeed: 'Wind speed m/s', irradiance: 'Irradiance W/m²', humidity: 'Humidity %',
+      precipitationProb: 'Precip. prob. %', pressure: 'Pressure hPa', cloudCover: 'Cloud cover %',
+      rainfall: 'Rainfall mm', windDirection: 'Wind dir. °', dewPoint: 'Dew point °C', feelsLike: 'Feels like °C',
     };
     const months = (ms.months || []).slice(-12);
 
     root.innerHTML = `
       <div class="card-head" style="margin-bottom:10px"><div>${seg('dtype', [
-    { key: '日前', label: '日前' }, { key: '实时', label: '实时' },
-  ], state.supply.dataType)}</div><span class="badge">${esc(so.date)} · ${num((so.times || []).length)} 点</span></div>
+    { key: '日前', label: 'Day-ahead' }, { key: '实时', label: 'Real-time' },
+  ], state.supply.dataType)}</div><span class="badge">${esc(so.date)} · ${num((so.times || []).length)} pts</span></div>
 
       <div class="kpis">
-        ${kpi('统调负荷峰值', num(st.load_peak, 0), 'MW', C.bad)}
-        ${kpi('负荷谷值', num(st.load_valley, 0), 'MW', C.good)}
-        ${kpi('日均负荷', num(st.load_avg, 0), 'MW')}
-        ${kpi('负荷率', num(Number(st.load_rate) <= 1.5 ? Number(st.load_rate) * 100 : st.load_rate, 1), '%')}
-        ${kpi('新能源占比', num(st.renew_share, 1), '%', C.good)}
-        ${kpi('出清空间均值', num(st.space_avg, 0), 'MW', C.accent)}
+        ${kpi('Peak load', num(st.load_peak, 0), 'MW', C.bad)}
+        ${kpi('Min load', num(st.load_valley, 0), 'MW', C.good)}
+        ${kpi('Avg load', num(st.load_avg, 0), 'MW')}
+        ${kpi('Load factor', num(Number(st.load_rate) <= 1.5 ? Number(st.load_rate) * 100 : st.load_rate, 1), '%')}
+        ${kpi('Renewable share', num(st.renew_share, 1), '%', C.good)}
+        ${kpi('Avg clearing space', num(st.space_avg, 0), 'MW', C.accent)}
       </div>
 
-      ${card('负荷与新能源出力', '点击图例可隐藏/显示曲线，单位 MW', `
+      ${card('Load and renewable output', 'Click a legend item to hide or show a series, MW', `
         <div class="chart-box"><canvas id="supCanvas"></canvas></div>
         <div id="supLegend"></div>`)}
 
       <div class="split">
-        ${card('电源结构（堆叠）', '风电 / 光伏 / 水电 / 非市场化火电', `
+        ${card('Generation mix (stacked)', 'Wind / Solar / Hydro / Non-market thermal', `
           <div class="chart-box"><canvas id="stackCanvas"></canvas></div>
-          <div class="legend"><span><i style="background:${C.wind}"></i>风电</span><span><i style="background:${C.solar}"></i>光伏</span>
-            <span><i style="background:${C.hydro}"></i>水电</span><span><i style="background:${C.thermal}"></i>非市场化火电</span></div>`)}
-        ${card('出清空间', '负荷 − 非市场化机组出力 − 新能源', `
+          <div class="legend"><span><i style="background:${C.wind}"></i>Wind</span><span><i style="background:${C.solar}"></i>Solar</span>
+            <span><i style="background:${C.hydro}"></i>Hydro</span><span><i style="background:${C.thermal}"></i>Non-market thermal</span></div>`)}
+        ${card('Clearing space', 'Load − non-market thermal output − renewables', `
           <div class="chart-box"><canvas id="spaceCanvas"></canvas></div>
           <div class="rows">
-            <div class="row"><span class="row-label">日均出清空间</span><span class="row-value">${num(st.space_avg, 0)} MW</span></div>
-            <div class="row"><span class="row-label">受阻断面</span><span class="row-value">${num((cg.day || {}).blocked_sections, 0)} 个</span></div>
-            <div class="row"><span class="row-label">受阻电量</span><span class="row-value">${num((cg.day || {}).total_block_mwh || (cg.day || {}).block_mwh, 0)} MWh</span></div>
+            <div class="row"><span class="row-label">Avg clearing space</span><span class="row-value">${num(st.space_avg, 0)} MW</span></div>
+            <div class="row"><span class="row-label">Blocked sections</span><span class="row-value">${num((cg.day || {}).blocked_sections, 0)}</span></div>
+            <div class="row"><span class="row-label">Blocked energy</span><span class="row-value">${num((cg.day || {}).total_block_mwh || (cg.day || {}).block_mwh, 0)} MWh</span></div>
           </div>`)}
       </div>
 
-      ${card('断面阻塞排行', `当日 ${num((cg.day || {}).blocked_sections, 0)} 个断面受阻`, `
-        ${barList((cg.sections || []).map((x) => ({ label: x.section, value: x.block_mwh, color: C.bad })), { unit: ' MWh' })}
+      ${card('Congestion ranking', `${num((cg.day || {}).blocked_sections, 0)} sections blocked today`, `
+        ${barList((cg.sections || []).map((x) => ({ label: en(x.section), value: x.block_mwh, color: C.bad })), { unit: ' MWh' })}
         <div class="chart-box" style="margin-top:10px"><canvas id="cgCanvas"></canvas></div>
-        ${table(['断面', '受阻点数', '受阻小时', '受阻电量 MWh', '最大价差'],
-    (cg.sections || []).map((x) => [esc(x.section), num(x.block_count, 0), num(x.block_hours, 1), num(x.block_mwh, 0), num(x.max_spread, 1)]),
+        ${table(['Section', 'Blocked points', 'Blocked hours', 'Blocked MWh', 'Max spread'],
+    (cg.sections || []).map((x) => [esc(en(x.section)), num(x.block_count, 0), num(x.block_hours, 1), num(x.block_mwh, 0), num(x.max_spread, 1)]),
     { max: 220 })}`)}
 
       <div class="split">
-        ${card('气象要素 · 10 城', '当日均值，可切换要素', `
+        ${card('Weather · 10 cities', 'Daily mean; switch element', `
           ${seg('we', elements.map((k) => ({ key: k, label: (elLabel[k] || k).split(' ')[0] })), el)}
-          ${barList(picked.map((c) => ({ label: c.city, value: c.avg_value, color: C.wind })), { decimals: 1 })}
-          <div class="card-sub" style="margin-top:8px">${esc(elLabel[el] || el)} · 最高 ${num(Math.max(...picked.map((c) => c.max_value)), 1)} / 最低 ${num(Math.min(...picked.map((c) => c.min_value)), 1)}</div>`)}
-        ${card('用电预测偏差', `户数 ${num((ld.day || {}).account_count, 0)} · 偏差率 ${num((ld.day || {}).deviation_rate, 2)}%`, `
+          ${barList(picked.map((c) => ({ label: en(c.city), value: c.avg_value, color: C.wind })), { decimals: 1 })}
+          <div class="card-sub" style="margin-top:8px">${esc(elLabel[el] || el)} · high ${num(Math.max(...picked.map((c) => c.max_value)), 1)} / low ${num(Math.min(...picked.map((c) => c.min_value)), 1)}</div>`)}
+        ${card('Load forecast deviation', `Accounts ${num((ld.day || {}).account_count, 0)} · deviation ${num((ld.day || {}).deviation_rate, 2)}%`, `
           ${barList((ld.industries || []).map((x) => ({
-    label: x.industry, value: x.deviation_rate,
+    label: en(x.industry), value: x.deviation_rate,
     color: Number(x.deviation_rate) >= 0 ? C.bad : C.good,
   })), { decimals: 2, unit: ' %' })}
-          ${table(['行业', '预测 MWh', '实际 MWh', '偏差'],
-    (ld.industries || []).map((x) => [esc(x.industry), num(x.pred_mwh, 1), num(x.act_mwh, 1), `${num(x.deviation_rate, 2)}%`]),
+          ${table(['Industry', 'Forecast MWh', 'Actual MWh', 'Dev.'],
+    (ld.industries || []).map((x) => [esc(en(x.industry)), num(x.pred_mwh, 1), num(x.act_mwh, 1), `${num(x.deviation_rate, 2)}%`]),
     { max: 200 })}`)}
       </div>
 
-      ${card('月度供需（近 12 个月）', '月均负荷与月峰荷', `
+      ${card('Monthly supply-demand (last 12 months)', 'Average and peak monthly load', `
         <div class="chart-box"><canvas id="monthCanvas"></canvas></div>
-        ${table(['月份', '天数', '峰荷 MW', '谷荷 MW', '均荷 MW', '新能源占比'],
+        ${table(['Month', 'Days', 'Peak MW', 'Min MW', 'Avg MW', 'Renewable %'],
     months.map((m) => [esc(m.month), num(m.days, 0), num(m.peak_load_mw, 0), num(m.valley_load_mw, 0),
       num(m.avg_load_mw, 0), `${num(Number(m.renew_share) * (Number(m.renew_share) <= 1.5 ? 100 : 1), 1)}%`]))}`)}
     `;
 
     const supCanvas = $('#supCanvas', root);
     const supSeries = [
-      { label: '负荷', color: C.primary, data: s.load || [], width: 2 },
-      { label: '风电', color: C.wind, data: s.wind || [] },
-      { label: '光伏', color: C.solar, data: s.solar || [] },
-      { label: '水电', color: C.hydro, data: s.hydro || [] },
-      { label: '非市场化火电', color: C.thermal, data: s.nonMarketFire || [] },
-      { label: '出清空间', color: C.tie, data: s.clearingSpace || [] },
+      { label: 'Load', color: C.primary, data: s.load || [], width: 2 },
+      { label: 'Wind', color: C.wind, data: s.wind || [] },
+      { label: 'Solar', color: C.solar, data: s.solar || [] },
+      { label: 'Hydro', color: C.hydro, data: s.hydro || [] },
+      { label: 'Non-market thermal', color: C.thermal, data: s.nonMarketFire || [] },
+      { label: 'Clearing space', color: C.tie, data: s.clearingSpace || [] },
     ];
     chart(supCanvas, { series: supSeries, labels: so.times || timeLabels(96), height: 260, fill: false, zeroBased: true });
     bindTip(supCanvas);
@@ -845,10 +934,10 @@
 
     chart($('#stackCanvas', root), {
       series: [
-        { label: '风电', color: C.wind, data: s.wind || [] },
-        { label: '光伏', color: C.solar, data: s.solar || [] },
-        { label: '水电', color: C.hydro, data: s.hydro || [] },
-        { label: '非市场化火电', color: C.thermal, data: s.nonMarketFire || [] },
+        { label: 'Wind', color: C.wind, data: s.wind || [] },
+        { label: 'Solar', color: C.solar, data: s.solar || [] },
+        { label: 'Hydro', color: C.hydro, data: s.hydro || [] },
+        { label: 'Non-market thermal', color: C.thermal, data: s.nonMarketFire || [] },
       ],
       labels: so.times || timeLabels(96),
       height: 200,
@@ -857,7 +946,7 @@
 
     const spaceCanvas = $('#spaceCanvas', root);
     chart(spaceCanvas, {
-      series: [{ label: '出清空间', color: C.accent, data: s.clearingSpace || [] }],
+      series: [{ label: 'Clearing space', color: C.accent, data: s.clearingSpace || [] }],
       labels: so.times || timeLabels(96),
       height: 200,
       zeroBased: true,
@@ -866,7 +955,7 @@
 
     const cgCanvas = $('#cgCanvas', root);
     chart(cgCanvas, {
-      series: [{ label: '断面价差', color: C.bad, data: (cg.curve || []).map((p) => p.spread) }],
+      series: [{ label: 'Section spread', color: C.bad, data: (cg.curve || []).map((p) => p.spread) }],
       labels: (cg.curve || []).map((p) => p.time),
       height: 220,
       zeroBased: true,
@@ -876,8 +965,8 @@
     const monthCanvas = $('#monthCanvas', root);
     chart(monthCanvas, {
       series: [
-        { label: '月均负荷', color: C.primary, data: months.map((m) => m.avg_load_mw) },
-        { label: '月峰荷', color: C.accent, data: months.map((m) => m.peak_load_mw), dashed: true },
+        { label: 'Avg load', color: C.primary, data: months.map((m) => m.avg_load_mw) },
+        { label: 'Peak load', color: C.accent, data: months.map((m) => m.peak_load_mw), dashed: true },
       ],
       labels: months.map((m) => (m.month || '').slice(2)),
       height: 220,
@@ -894,7 +983,7 @@
     });
   }
 
-  // ------------------------------------------------------------ 预测页
+  // ------------------------------------------------------------ forecast view
   const shiftDate = (d, days) => {
     const t = new Date(`${d}T00:00:00`);
     t.setDate(t.getDate() + days);
@@ -922,25 +1011,25 @@
     root.innerHTML = `
       <div class="card-head" style="margin-bottom:10px">
         <div>${seg('horizon', [
-    { key: 'multi', label: '多日 4 天' }, { key: 'ten', label: '旬度 10 天' }, { key: 'month', label: '月度 31 天' },
+    { key: 'multi', label: 'Next 4 days' }, { key: 'ten', label: '10-day' }, { key: 'month', label: '31-day' },
   ], horizon)}</div>
-        <span class="badge">${esc(fc.runDate || '')} 运行 · ${esc(fc.month || month)}</span>
+        <span class="badge">${esc(fc.runDate || '')} run · ${esc(fc.month || month)}</span>
       </div>
 
       <div class="kpis">
-        ${kpi('预测目标日', active.date || '—', '')}
-        ${kpi('早高峰', num(days[idx] && days[idx][priceField[0]], 1), '元/MWh')}
-        ${kpi('午间', num(days[idx] && days[idx][priceField[1]], 1), '元/MWh', C.accent)}
-        ${kpi('晚高峰', num(days[idx] && days[idx][priceField[2]], 1), '元/MWh', C.bad)}
-        ${kpi('日均', num(days[idx] && (days[idx].arith_mean || days[idx].mean), 1), '元/MWh')}
-        ${kpi('回测 MAPE', evaluated.length ? `${num(evaluated[evaluated.length - 1].mape, 2)}%` : '—', '', C.accent)}
+        ${kpi('Target date', active.date || '—', '')}
+        ${kpi('Morning peak', num(days[idx] && days[idx][priceField[0]], 1), 'CNY/MWh')}
+        ${kpi('Midday', num(days[idx] && days[idx][priceField[1]], 1), 'CNY/MWh', C.accent)}
+        ${kpi('Evening peak', num(days[idx] && days[idx][priceField[2]], 1), 'CNY/MWh', C.bad)}
+        ${kpi('Daily avg', num(days[idx] && (days[idx].arith_mean || days[idx].mean), 1), 'CNY/MWh')}
+        ${kpi('Backtest MAPE', evaluated.length ? `${num(evaluated[evaluated.length - 1].mape, 2)}%` : '—', '', C.accent)}
       </div>
 
       <div class="split">
-        ${card('预测曲线', `${esc(active.date || '')} · ${num(pointSize)} 点`, `
+        ${card('Forecast curve', `${esc(active.date || '')} · ${num(pointSize)} pts`, `
           <div class="chart-box"><canvas id="fcChart"></canvas></div>`)}
-        ${card('逐日汇总', '点击行切换上方曲线', `
-          ${table(['目标日', '早高峰', '午间', '晚高峰', '均价'],
+        ${card('Daily summary', 'Click a row to switch the curve', `
+          ${table(['Target', 'Morning peak', 'Midday', 'Evening peak', 'Average'],
     days.map((d, i) => [
       `<button class="link" data-day="${i}" style="${i === idx ? `color:${C.accent}` : ''}">${esc(d.target_date || d.date)}</button>`,
       num(d[priceField[0]], 1), num(d[priceField[1]], 1), num(d[priceField[2]], 1),
@@ -949,24 +1038,24 @@
       </div>
 
       <div class="split">
-        ${card('预测精度回测', `运行日 ${esc(acc.runDate || '')} · 与真实日前电价逐点对比`, `
-          ${table(['目标日', '状态', 'MAPE', '偏差', '预测均价', '实际均价'],
-    (acc.days || []).map((d) => [esc(d.date), d.status, d.mape == null ? '—' : `${num(d.mape, 2)}%`,
+        ${card('Forecast accuracy backtest', `Run ${esc(acc.runDate || '')} · point-by-point vs actual day-ahead price`, `
+          ${table(['Target', 'Status', 'MAPE', 'Bias', 'Forecast avg', 'Actual avg'],
+    (acc.days || []).map((d) => [esc(d.date), esc(en(d.status)), d.mape == null ? '—' : `${num(d.mape, 2)}%`,
       d.bias == null ? '—' : num(d.bias, 1), num(d.predAvg, 1), num(d.actAvg, 1)]))}`)}
-        ${card('相似日 Top10', `运行日 ${esc(sim.runDate || '')}`, `
-          ${table(['排名', '日期', '综合', '负荷', '新能源', '出清空间'],
+        ${card('Similar days · top 10', `Run ${esc(sim.runDate || '')}`, `
+          ${table(['Rank', 'Date', 'Overall', 'Load', 'Renewables', 'Clearing space'],
     (sim.ranking || []).slice(0, 10).map((r) => [
       `No.${r.rank}`, esc(r.date), `${num(r.total_rate * 100, 1)}%`, `${num(r.load_rate * 100, 0)}%`,
       `${num(r.renew_rate * 100, 0)}%`, `${num(r.space_rate * 100, 0)}%`,
     ]))}`)}
       </div>
 
-      <p class="hint">预测结果来自离线 Python 模型落库（多日 / 旬度 / 月度 / 相似日），Web 端只读展示，不在浏览器重算。</p>
+      <p class="hint">Forecasts come from offline Python models stored in the local database (multi-day / 10-day / monthly / similar-day). The web app only reads them; nothing is recomputed in the browser.</p>
     `;
 
     const fcChart = $('#fcChart', root);
     chart(fcChart, {
-      series: [{ label: '预测电价', color: C.primary, data: active.values || [] }],
+      series: [{ label: 'Forecast price', color: C.primary, data: active.values || [] }],
       labels: timeLabels(pointSize),
       height: 240,
     });
@@ -990,7 +1079,7 @@
     });
   }
 
-  // ------------------------------------------------------------ 日报导出
+  // ------------------------------------------------------------ daily report export
   async function exportReport() {
     try {
       const rep = await api('/api/report/daily', { date: state.date });
@@ -998,30 +1087,30 @@
       const su = rep.supply || {};
       const cg = rep.congestion || {};
       const ld = rep.load || {};
-      const md = `# ${state.date} 陕西电力市场日报
+      const md = `# ${state.date} Shaanxi Power Market Daily Report
 
-## 一、价格
-- 日前均价：${num(sp.da_price, 1)} 元/MWh（电量 ${num(sp.da_energy, 0)} MWh）
-- 实时均价：${num(sp.rt_price, 1)} 元/MWh（电量 ${num(sp.rt_energy, 0)} MWh）
-- 早 / 午 / 晚：${num(sp.morning_price, 1)} / ${num(sp.noon_price, 1)} / ${num(sp.evening_price, 1)} 元/MWh
+## 1. Price
+- Day-ahead average: ${num(sp.da_price, 1)} CNY/MWh (volume ${num(sp.da_energy, 0)} MWh)
+- Real-time average: ${num(sp.rt_price, 1)} CNY/MWh (volume ${num(sp.rt_energy, 0)} MWh)
+- Morning / midday / evening: ${num(sp.morning_price, 1)} / ${num(sp.noon_price, 1)} / ${num(sp.evening_price, 1)} CNY/MWh
 
-## 二、供需
-- 负荷峰值：${num(su.load_peak, 0)} MW，谷值：${num(su.load_valley, 0)} MW
-- 日均负荷：${num(su.load_avg, 0)} MW，负荷率：${num(Number(su.load_rate) <= 1.5 ? Number(su.load_rate) * 100 : su.load_rate, 1)}%
-- 新能源占比：${num(su.renew_share, 1)}%，出清空间均值：${num(su.space_avg, 0)} MW
+## 2. Supply and demand
+- Peak load: ${num(su.load_peak, 0)} MW, minimum: ${num(su.load_valley, 0)} MW
+- Average load: ${num(su.load_avg, 0)} MW, load factor: ${num(Number(su.load_rate) <= 1.5 ? Number(su.load_rate) * 100 : su.load_rate, 1)}%
+- Renewable share: ${num(su.renew_share, 1)}%, average clearing space: ${num(su.space_avg, 0)} MW
 
-## 三、阻塞
-- 受阻断面：${num(cg.blocked_sections, 0)} 个，受阻电量：${num(cg.block_mwh, 0)} MWh
+## 3. Congestion
+- Blocked sections: ${num(cg.blocked_sections, 0)}, blocked energy: ${num(cg.block_mwh, 0)} MWh
 
-## 四、节点
-- 最高价节点：${esc((rep.nodeHigh || {}).node || '—')} ${num((rep.nodeHigh || {}).avg_price, 1)} 元/MWh
-- 最低价节点：${esc((rep.nodeLow || {}).node || '—')} ${num((rep.nodeLow || {}).avg_price, 1)} 元/MWh
+## 4. Nodes
+- Highest-price node: ${esc(en((rep.nodeHigh || {}).node) || '—')} ${num((rep.nodeHigh || {}).avg_price, 1)} CNY/MWh
+- Lowest-price node: ${esc(en((rep.nodeLow || {}).node) || '—')} ${num((rep.nodeLow || {}).avg_price, 1)} CNY/MWh
 
-## 五、用电
-- 户数：${num(ld.account_count, 0)}，预测 ${num(ld.pred_mwh, 0)} MWh，实际 ${num(ld.act_mwh, 0)} MWh
-- 偏差率：${num(ld.deviation_rate, 2)}%
+## 5. Demand
+- Accounts: ${num(ld.account_count, 0)}, forecast ${num(ld.pred_mwh, 0)} MWh, actual ${num(ld.act_mwh, 0)} MWh
+- Deviation: ${num(ld.deviation_rate, 2)}%
 
-> 数据口径：本地库 ${state.health ? `${state.health.dateFrom} ~ ${state.health.dateTo}` : ''}，Web 端只读展示。
+> Source: local database ${state.health ? `${state.health.dateFrom} ~ ${state.health.dateTo}` : ''}; the web app is read-only.
 `;
       const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
       const a = document.createElement('a');
@@ -1030,22 +1119,22 @@
       a.click();
       URL.revokeObjectURL(a.href);
     } catch (e) {
-      alert(`导出失败：${ERROR_TEXT[e.code] || e.message}`);
+      alert(`Export failed: ${ERROR_TEXT[e.code] || e.message}`);
     }
   }
 
-  // ------------------------------------------------------------ 骨架
+  // ------------------------------------------------------------ skeleton
   const VIEWS = { map: viewMap, price: viewPrice, supply: viewSupply, forecast: viewForecast };
 
   async function render() {
     const root = $('#view');
     const fn = VIEWS[state.view];
-    root.innerHTML = '<div class="card"><div class="empty">正在读取…</div></div>';
+    root.innerHTML = '<div class="card"><div class="empty">Loading…</div></div>';
     try {
       await fn(root);
     } catch (e) {
-      root.innerHTML = `${notice(`读取失败：${ERROR_TEXT[e.code] || e.message}`, true)}
-        ${e.code === 'NO_DATA' ? notice('该日期库里没有数据，换一天再试。') : ''}`;
+      root.innerHTML = `${notice(`Failed to load: ${ERROR_TEXT[e.code] || e.message}`, true)}
+        ${e.code === 'NO_DATA' ? notice('No data in the database for this date - try another day.') : ''}`;
     }
   }
 
@@ -1056,14 +1145,14 @@
     render();
   }
 
-  // ------------------------------------------------------------ 登录
+  // ------------------------------------------------------------ auth
   let authMode = 'login';
 
   function setAuthMode(mode) {
     authMode = mode;
     $$('.auth-tab').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === mode));
     $('#displayRow').hidden = mode !== 'register';
-    $('#authSubmit').textContent = mode === 'login' ? '登 录' : '注 册';
+    $('#authSubmit').textContent = mode === 'login' ? 'Sign in' : 'Create account';
     $('#authError').hidden = true;
   }
 
@@ -1101,7 +1190,7 @@
     input.min = health.dateFrom;
     input.max = health.dateTo;
     input.value = state.date;
-    $('#dbInfo').textContent = `${health.days} 天 · 库 ${num(health.sizeMb, 0)} MB · ${health.dateFrom} ~ ${health.dateTo}`;
+    $('#dbInfo').textContent = `${health.days} days · db ${num(health.sizeMb, 0)} MB · ${health.dateFrom} ~ ${health.dateTo}`;
     const ver = document.getElementById('ver');
     if (ver) ver.textContent = 'Release v' + APP_VERSION;
   }
@@ -1148,7 +1237,7 @@
   document.addEventListener('click', () => { $('#userPop').hidden = true; });
 
   $('#btnLogout').addEventListener('click', async () => {
-    try { await apiPost('/api/auth/logout', {}); } catch (e) { /* 忽略 */ }
+    try { await apiPost('/api/auth/logout', {}); } catch (e) { /* ignore */ }
     forceLogout();
   });
 
@@ -1168,7 +1257,7 @@
       state.token = res.token;
       localStorage.setItem('pi_token', res.token);
       $('#pwdModal').hidden = true;
-      alert('密码已更新');
+      alert('Password updated');
     } catch (e) {
       const el = $('#pwdError');
       el.textContent = ERROR_TEXT[e.code] || e.message;
@@ -1176,7 +1265,7 @@
     }
   });
 
-  // ------------------------------------------------------------ 启动
+  // ------------------------------------------------------------ bootstrap
   $('#hostHint').textContent = location.host;
   const hashView = location.hash.slice(1);
   if (VIEWS[hashView]) state.view = hashView;

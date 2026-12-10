@@ -1,19 +1,19 @@
-# model /
+# analytics/model/
 
-电价预测与相似日检索的算法代码存放处（负责人：M5）。
+Price forecast and similar-day retrieval code (owner: M5).
 
-## 约定
+## Conventions
 
-- 训练脚本：`train_price_model.py`（占位）
-- 推理产物输出到 `data/processed/price_forecast.parquet`，供页面读取
-- 模型权重、checkpoint **不提交仓库**（已写入 `.gitignore`）
-- 运行命令统一：`python -m model.train_price_model`
+- training script: `train_price_model.py` (placeholder)
+- inference output goes to `data/processed/price_forecast.parquet` for the pages to read
+- weights and checkpoints are **not committed** (already in `.gitignore`)
+- run with `python -m model.train_price_model`
 
-## 待实现
+## To implement
 
-1. 特征工程：负荷、风光出力、竞价空间、煤价、气象、阻塞标志、机组开机率、星期/节假日、滞后与滚动统计
-2. 基准模型：LightGBM（按 point 分建多模型或单模型 + point 特征）
-3. 进阶模型：TFT（可选）
-4. 分场景评估：阻塞日 / 新能源大发日 / 煤价冲高日
-5. 相似日：DTW + 特征权重（负荷 + 风光 + 阻塞状态）
-6. 输出：yhat / yhat_lower / yhat_upper / model 四列，写入 parquet
+1. feature engineering: load, wind/solar output, bid space, coal price, weather, congestion flag, unit start-up ratio, weekday/holiday, lags and rolling stats
+2. baseline: LightGBM (one model per point, or a single model with `point` as a feature)
+3. advanced: TFT (optional)
+4. scenario evaluation: congested days / high-renewable days / coal price spikes
+5. similar days: DTW plus feature weights (load + renewables + congestion state)
+6. output columns: `yhat / yhat_lower / yhat_upper / model`, written to parquet

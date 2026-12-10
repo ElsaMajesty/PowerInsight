@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# 数据服务冒烟测试：21 个 GET 接口 + 登录 + 错误日期
-# 用法：bash scripts/api_smoke.sh [BASE] [DATE] [MONTH]
+# API smoke test: GET endpoints + auth + error paths
+# usage: bash scripts/api_smoke.sh [BASE] [DATE] [MONTH]
 set -u
 BASE="${1:-http://127.0.0.1:1881}"
 DATE="${2:-2026-12-02}"
 MONTH="${3:-2026-11}"
-NODE="${4:-榆林变}"
+NODE="${4:-榆林变}"  # node id kept in the source data language
 fail=0
 
 hit() {
@@ -47,10 +47,10 @@ hit "/api/node/heat?date=$DATE"
 hit "/api/forecast/accuracy?runDate=2026-11-30"
 hit "/api/report/daily?date=$DATE"
 
-# 越界日期应为 404 NO_DATA
+# an out-of-range date must return 404 NO_DATA
 hit "/api/meta/day?date=2019-01-01" 404
 
-# 登录：成功 200，错密码 401
+# login: 200 on success, 401 on a wrong password
 code=$(curl -s -m 10 -o /tmp/pi_login.json -w '%{http_code}' -X POST \
   -H 'Content-Type: application/json' \
   -d '{"username":"admin","password":"'"${PI_ADMIN_PASSWORD:-Frozen ELSA 122159}"'"}' \
@@ -60,11 +60,11 @@ code=$(curl -s -m 10 -o /tmp/pi_login.json -w '%{http_code}' -X POST \
 code=$(curl -s -m 10 -o /dev/null -w '%{http_code}' -X POST \
   -H 'Content-Type: application/json' -d '{"username":"admin","password":"x"}' \
   "$BASE/api/auth/login")
-[ "$code" = "401" ] && echo "ok   401 错密码" || { echo "FAIL $code 错密码应为 401"; fail=$((fail + 1)); }
+[ "$code" = "401" ] && echo "ok   401 wrong password" || { echo "FAIL $code wrong password should be 401"; fail=$((fail + 1)); }
 
 if [ "$fail" -eq 0 ]; then
-  echo "\n全部通过"
+  echo "\nall passed"
 else
-  echo "\n$fail 项失败"
+  echo "\n$fail checks failed"
   exit 1
 fi

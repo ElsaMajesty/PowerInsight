@@ -1,82 +1,79 @@
-# 数据服务：零依赖本地 HTTP 接口
+# Data service: zero-dependency local HTTP API
 
-`server/app.py` 是 App 唯一的数据来源。只用 Python 标准库（`http.server` + `sqlite3`），
-不需要 FastAPI / Flask，也不需要装任何包。
+`server/app.py` is the app's only data source. It uses the Python standard library only (`http.server` + `sqlite3`); no FastAPI, no Flask, no packages to install.
 
-## 启动
+## Running
 
 ```bash
-# 默认读 ~/PowerInsightData/powerinsight.db，监听 0.0.0.0:1881
+# defaults: reads ~/PowerInsightData/powerinsight.db, listens on 0.0.0.0:1881
 python3 server/app.py
 
-# 自定义
+# custom
 python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host 0.0.0.0
 ```
 
-环境变量：`PI_DB`（库路径）、`PI_PORT`（端口）、`PI_ADMIN_PASSWORD`（初始管理员密码）、
-`PI_ALLOW_REGISTER`（默认 `1`，设 `0` 关掉注册）。
+Environment variables: `PI_DB` (database path), `PI_PORT` (port), `PI_ADMIN_PASSWORD` (initial admin password), `PI_ALLOW_REGISTER` (default `1`; set `0` to close registration).
 
-启动时若 `app_user` 表为空，会建默认账号：
+If the `app_user` table is empty at startup, the default account is created:
 
-- 账号 `张宝琦`（`admin` 作为历史别名同样能登录），显示名 `张宝琦`
-- 密码取自 `PI_ADMIN_PASSWORD`，缺省用项目约定的默认密码（见 `docs/13-本地数据库与合体App.md`）
-- 口令用 `pbkdf2-sha256`（20 万轮 + 随机 salt）存储，不存明文
+- username `张宝琦` (`admin` works as a legacy alias), display name `Baoqi Zhang`
+- password from `PI_ADMIN_PASSWORD`, otherwise the team's default password (see `docs/13-local-database-and-app.md`)
+- passwords are stored with `pbkdf2-sha256` (200k rounds + random salt), never in plain text
 
-## 接口一览（24 个数据 GET + 4 个认证 POST + 静态托管）
+## Endpoints (24 data GETs + 4 auth POSTs + static hosting)
 
-| 接口 | 参数 | 内容 |
+| Endpoint | Parameters | Content |
 | --- | --- | --- |
-| `GET /api/health` | — | 库路径、日期区间、天数、体积 |
-| `GET /api/meta/dates` | `year?` | 可用日期全集 |
-| `GET /api/meta/day` | `date` | 当日总览（机组/电价/供需/阻塞/负荷） |
-| `GET /api/meta/catalog` | — | 数据目录与统计口径 |
-| `GET /api/map/overview` | `date` | 机组总览 + 地市/集团/类型拆分 |
-| `GET /api/map/nodes` | `date` | 37 个节点的经纬度、电压、均价、阻塞标记 |
-| `GET /api/map/node/curve` | `date`、`node` | 单节点 96 点电价曲线 |
-| `GET /api/price/spot` | `date`、`points=24\|96` | 全品类/新能源/火电 × 日前/实时 |
-| `GET /api/price/spread` | `date` | 日前 − 实时价差序列与统计 |
-| `GET /api/price/trade` | `month` | 中长期分时段成交 + 每日融合成交 |
-| `GET /api/supply/overview` | `date`、`dataType=日前\|实时`、`points` | 负荷/风/光/水/非市场化火电/出清空间 |
-| `GET /api/supply/congestion` | `date` | 受阻断面明细 + 断面价差曲线 |
-| `GET /api/supply/weather` | `date` | 10 个地市 × 11 个气象要素 |
-| `GET /api/supply/load` | `date` | 用电预测偏差 + 行业拆分 |
-| `GET /api/forecast/multi` | `runDate?` | 多日预测（4 天 × 96 点） |
-| `GET /api/forecast/ten` | `runDate?` | 旬度预测（10 天 × 24 点） |
-| `GET /api/forecast/month` | `month?` | 月度预测（31 天 × 24 点） |
-| `GET /api/forecast/similar` | `runDate?` | 相似日排名 |
-| `GET /api/month/supply` | — | 84 个月供需月报 |
-| `GET /api/month/node` | `month` | 节点月度电价与阻塞统计 |
-| `GET /api/month/coal` | `month` | 煤价指数、港口库存、电厂可用天数 |
-| `GET /api/node/heat` | `date` | 37 节点 × 96 点电价矩阵（热力图用） |
-| `GET /api/forecast/accuracy` | `runDate?` | 预测 vs 实际逐日 MAPE / 偏差（只算已过目标日） |
-| `GET /api/report/daily` | `date` | 日报聚合：电价、供需、阻塞、节点高低价、用电偏差 |
-| `POST /api/auth/login` | `{username,password}` | 返回 `token`（7 天）、`expiresAt`、`user{username,displayName,role}` |
-| `POST /api/auth/register` | `{username,password,displayName?}` | 201 建号并直接发 token；账号 3~20 位 `[A-Za-z0-9_]`、密码 ≥8 位、显示名 ≤20 字；重名 409 `USER_EXISTS` |
-| `POST /api/auth/change-password` | `{username,oldPassword,newPassword}` | 校验旧密码 → 换 salt → 清掉该用户全部旧 token → 发新 token |
-| `POST /api/auth/logout` | `Bearer token` | 删掉本次会话 |
-| `GET /api/auth/me` | `Bearer token` | 校验登录态，返回 `user` 与过期时间 |
-| `GET /`、`/app.js`、`/styles.css` … | — | 托管 `web/`（Web release 版），未命中的 `/api/*` 返回 404 JSON |
+| `GET /api/health` | — | database path, date range, day count, size |
+| `GET /api/meta/dates` | `year?` | set of available dates |
+| `GET /api/meta/day` | `date` | daily overview (units / prices / supply / congestion / load) |
+| `GET /api/meta/catalog` | — | data catalogue and metric definitions |
+| `GET /api/map/overview` | `date` | unit overview plus city / group / type splits |
+| `GET /api/map/nodes` | `date` | 37 nodes: lon/lat, voltage, average price, congestion flag |
+| `GET /api/map/node/curve` | `date`, `node` | 96-point price curve for one node |
+| `GET /api/price/spot` | `date`, `points=24\|96` | all categories / renewables / thermal x day-ahead / real-time |
+| `GET /api/price/spread` | `date` | day-ahead − real-time spread series and statistics |
+| `GET /api/price/trade` | `month` | mid/long-term trade by period + daily blended trade |
+| `GET /api/supply/overview` | `date`, `dataType=day-ahead\|real-time`, `points` | load / wind / solar / hydro / non-market thermal / clearing space |
+| `GET /api/supply/congestion` | `date` | blocked-section detail + section spread curve |
+| `GET /api/supply/weather` | `date` | 10 cities x 11 weather elements |
+| `GET /api/supply/load` | `date` | demand forecast deviation + industry split |
+| `GET /api/forecast/multi` | `runDate?` | multi-day forecast (4 days x 96 points) |
+| `GET /api/forecast/ten` | `runDate?` | 10-day forecast (10 days x 24 points) |
+| `GET /api/forecast/month` | `month?` | monthly forecast (31 days x 24 points) |
+| `GET /api/forecast/similar` | `runDate?` | similar-day ranking |
+| `GET /api/month/supply` | — | 84 months of supply-demand reports |
+| `GET /api/month/node` | `month` | monthly nodal prices and congestion statistics |
+| `GET /api/month/coal` | `month` | coal price index, port stock, plant days of cover |
+| `GET /api/node/heat` | `date` | 37 nodes x 96 points price matrix (heatmap) |
+| `GET /api/forecast/accuracy` | `runDate?` | forecast vs actual daily MAPE / bias (scored target days only) |
+| `GET /api/report/daily` | `date` | daily report aggregate: prices, supply, congestion, price extremes, load deviation |
+| `POST /api/auth/login` | `{username,password}` | returns `token` (7 days), `expiresAt`, `user{username,displayName,role}` |
+| `POST /api/auth/register` | `{username,password,displayName?}` | 201, creates the account and returns a token; username 3-20 chars `[A-Za-z0-9_]`, password ≥8, display name ≤20; duplicates get 409 `USER_EXISTS` |
+| `POST /api/auth/change-password` | `{username,oldPassword,newPassword}` | verifies the old password, rotates the salt, drops every old token for that user, issues a new one |
+| `POST /api/auth/logout` | `Bearer token` | deletes this session |
+| `GET /api/auth/me` | `Bearer token` | validates the session, returns `user` and expiry |
+| `GET /`, `/app.js`, `/styles.css` … | — | serves `web/` (the web release); unmatched `/api/*` returns 404 JSON |
 
-统一返回格式：
+Response envelope:
 
 ```json
 { "success": true,  "...": "..." }
-{ "success": false, "error": { "code": "NO_DATA", "message": "库里没有 2026-12-02 这一天" } }
+{ "success": false, "error": { "code": "NO_DATA", "message": "No data for 2026-12-02" } }
 ```
 
-错误码：`NO_DATA`(404)、`INVALID_PARAM`(400)、`AUTH_FAILED`(401)、`AUTH_REQUIRED`(401)、
-`USER_EXISTS`(409)、`ACCOUNT_DISABLED`(403)、`NOT_FOUND`(404)、`INTERNAL`(500)。
+Error codes: `NO_DATA` (404), `INVALID_PARAM` (400), `AUTH_FAILED` (401), `AUTH_REQUIRED` (401), `USER_EXISTS` (409), `ACCOUNT_DISABLED` (403), `NOT_FOUND` (404), `INTERNAL` (500).
 
-## 实现要点
+## Implementation notes
 
-- 数据查询走只读连接 `file:...?mode=ro`；只有认证写操作（建号/改密/登出）才短暂开可写连接
-- 登录态落 `app_session` 表（token + 过期时间），**重启服务不掉线**；token 只在 `Authorization: Bearer` 里传
-- `app_user` 表在字段缺失时自动 `ALTER TABLE` 补 `role` / `status`，老库不用手工迁移
-- 所有 SQL 走参数绑定，不拼接用户输入
-- 单进程 `ThreadingHTTPServer`，局域网够用；App 侧有 8 秒超时与中文错误映射
+- Queries use a read-only connection (`file:...?mode=ro`); only auth writes (register / change password / logout) briefly open a writable connection.
+- Sessions live in `app_session` (token + expiry), so **restarting the service does not sign anyone out**; the token travels only in `Authorization: Bearer`.
+- Missing `role` / `status` columns in `app_user` are added with `ALTER TABLE`, so old databases need no manual migration.
+- All SQL uses bound parameters; user input is never concatenated.
+- Single-process `ThreadingHTTPServer`, enough for a LAN; the client applies an 8-second timeout and maps errors for display.
 
-## 自检
+## Self-check
 
 ```bash
-bash scripts/api_smoke.sh      # 24 个数据接口 + 登录/错密码 + 错误日期，29 项全过
+bash scripts/api_smoke.sh      # 24 data endpoints + login / wrong password + bad dates, 29 checks
 ```

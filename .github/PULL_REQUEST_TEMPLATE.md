@@ -1,23 +1,23 @@
-## 本次改动
+## What changed
 
-<!-- 一句话说明做了什么 -->
+<!-- one sentence -->
 
-## 涉及模块
+## Area touched
 
-- [ ] 数据 / utils（成员1）
-- [ ] 曲线与表格（成员2）
-- [ ] 气象 / 机组（成员3）
-- [ ] 交互与全局（成员4）
-- [ ] 预测 / 相似日（成员5）
-- [ ] 阻塞 / 节点电价 / 报告（成员6）
+- [ ] Data / utils (member 1)
+- [ ] Curves and tables (member 2)
+- [ ] Weather / units (member 3)
+- [ ] Interaction and global state (member 4)
+- [ ] Forecast / similar days (member 5)
+- [ ] Congestion / node prices / reports (member 6)
 
-## 自检
+## Self-check
 
-- [ ] 本地 `streamlit run main.py` 能正常打开
-- [ ] 只修改了自己负责的文件
-- [ ] 新增依赖已写入 `requirements.txt`
-- [ ] 代码已用 black 格式化
+- [ ] `streamlit run main.py` opens locally
+- [ ] only files I own were modified
+- [ ] new dependencies added to `requirements.txt`
+- [ ] code formatted with black
 
-## 影响他人
+## Impact on others
 
-<!-- 是否改了 utils 公共函数 / 数据字段 / 页面注册表，需要谁配合 -->
+<!-- did you change a shared utils function, a data field, or the page registry? who needs to know? -->

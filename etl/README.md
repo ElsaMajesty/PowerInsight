@@ -1,65 +1,62 @@
-# ETL：桌面原始数据 → 本地 SQLite
+# ETL: raw desktop data → local SQLite
 
-把 `~/Desktop/分类数据/datasets_四类` 下的日频 JSON（2020-01-01 ~ 2026-12-31）一次性揉进
-`~/PowerInsightData/powerinsight.db`，供 `server/app.py` 只读查询、供 App 展示。
+Loads the daily JSON files under the raw data root (2020-01-01 to 2026-12-31) into `~/PowerInsightData/powerinsight.db` once, so `server/app.py` can serve read-only queries and the app can display them.
 
-## 为什么这样做
+## Why
 
-原始数据是 4 大类 28 子类、约 160 万个小 JSON（10 GB 量级），直接读文件一次查询要开几百个
-文件；而 Python 侧的复杂运算（模型训练、预测、月报汇总）已经在离线阶段算完。所以：
+The raw data is four categories and 28 sub-categories, roughly 1.6 million small JSON files (tens of GB). Reading files per request would open hundreds of files per query, while the heavy Python work (training, forecasting, monthly aggregation) has already run offline. So:
 
-- **展示侧只读库**，不重算，一次查询毫秒级；
-- **运算侧仍在 `analytics/`**，模型代码、接口、训练脚本全部保留，改动数据就重跑 ETL 或补算落库。
+- **the display side only reads the database** and never recomputes, so a query takes milliseconds;
+- **the compute side stays in `analytics/`** with the model code, interfaces and training scripts intact; change the data and you re-run the ETL or write back the extra results.
 
-## 表结构
+## Tables
 
-`etl/schema.sql` 共 48 张表，按四大类分组：
+`etl/schema.sql` defines the tables, grouped by category:
 
-| 分组 | 表 |
+| Group | Tables |
 | --- | --- |
-| 元数据 | `calendar`、`catalog`、`app_user` |
-| 01 地图 | `unit`、`unit_status_day`、`unit_capacity_curve`、`node`、`node_price`、`node_day_stat`、`map_city_day`、`map_group_day`、`map_type_day` |
-| 02 电价 | `spot`、`spot_day_summary`、`spot_spread`、`trade_month`、`trade_fused_day` |
-| 03 供需 | `supply`、`supply_day_summary`、`congestion_curve`、`congestion_section`、`weather_day`、`load_day`、`load_industry` |
-| 04 预测 | `forecast_multi_day`、`forecast_ten_day`、`forecast_month_day`、`similar_day` |
-| 月报 | `report_month`、`coal_index` |
+| Metadata | `calendar`, `catalog`, `app_user` |
+| 01 Map | `unit`, `unit_status_day`, `unit_capacity_curve`, `node`, `node_price`, `node_day_stat`, `map_city_day`, `map_group_day`, `map_type_day` |
+| 02 Prices | `spot`, `spot_day_summary`, `spot_spread`, `trade_month`, `trade_fused_day` |
+| 03 Supply | `supply`, `supply_day_summary`, `congestion_curve`, `congestion_section`, `weather_day`, `load_day`, `load_industry` |
+| 04 Forecast | `forecast_multi_day`, `forecast_ten_day`, `forecast_month_day`, `similar_day` |
+| Monthly | `report_month`, `coal_index` |
 
-> 训练数据（793,299 个文件）与单户用电明细（769,913 个文件）不入库：前者是模型输入、后者已被
-> `usage_summary_*` 的行业汇总覆盖。需要时用 `analytics/` 的脚本直接读原始目录。
+> Training data (793,299 files) and per-customer demand detail (769,913 files) are not loaded: the former is model input, the latter is already covered by the `usage_summary_*` industry aggregates. Read the raw directories with the `analytics/` scripts when you need them.
 
-## 用法
+## Usage
 
 ```bash
-# 全量建库（约 30~40 秒，产出 1.0~1.1 GB）
+# full build (about 30-40 s, produces 1.0-1.1 GB)
 python3 etl/build_db.py
 
-# 只跑一段日期做验证
+# a short date range for validation
 python3 etl/build_db.py --since 2026-12-01 --until 2026-12-03 --limit-days 3
 
-# 指定库路径 / 重建
+# custom path / rebuild
 python3 etl/build_db.py --db /tmp/t.db --fresh
 
-# 瘦身：只入接口真的会读的表（省约 47 万行 / 196 MB）
+# lean build: only the tables the endpoints actually read (saves ~470k rows / 196 MB)
 python3 etl/build_db.py --fresh --lean
-# 给已经建好的库做同样的裁剪（DROP + VACUUM）
+# apply the same pruning to an existing database (DROP + VACUUM)
 python3 etl/build_db.py --prune
 ```
 
-参数：
+Options:
 
-| 参数 | 说明 |
+| Option | Meaning |
 | --- | --- |
-| `--db` | 目标库，默认 `~/PowerInsightData/powerinsight.db`，也可用环境变量 `PI_DB` |
-| `--since` / `--until` | 只处理区间内的日期 |
-| `--limit-days N` | 最多处理 N 天，用于快速冒烟 |
-| `--fresh` | 先删库再建，避免旧 schema 残留 |
+| `--db` | target database, defaults to `~/PowerInsightData/powerinsight.db`, also settable with `PI_DB` |
+| `--since` / `--until` | only process dates in this range |
+| `--limit-days N` | process at most N days, for quick smoke tests |
+| `--fresh` | delete and rebuild, avoiding leftover schema |
 
-原始数据根目录默认 `~/Desktop/分类数据/datasets_四类`，可用 `PI_DATA_ROOT` 覆盖。
+The raw data root defaults to the desktop dataset folder and can be overridden with `PI_DATA_ROOT`.
 
-## 全量库现状（2026-12 实测）
+## Current database (measured 2026-12)
 
-- 文件大小 **1083.5 MB**，约 **1220 万行**，2557 天（2020-01-01 ~ 2026-12-31）无缺失
-- 最大表：`node_price` 9,082,464 行（37 节点 × 96 点 × 2557 天）
-- 其他大表：`spot` 1,472,832、`forecast_multi` 981,888、`supply` 490,944、`weather_day` 281,270
+- 887.5 MB after `--lean` (1083.5 MB full), about 12.2 million rows, 2557 days (2020-01-01 to 2026-12-31) with no gaps
+- largest table: `node_price` with 9,082,464 rows (37 nodes x 96 points x 2557 days)
+- other large tables: `spot` 1,472,832, `forecast_multi` 981,888, `supply` 490,944, `weather_day` 281,270
 
-坏文件会被跳过并记入日志，不会中断建库；结束时打印每天的成功/失败计数。
+Bad files are skipped and logged instead of aborting the build; a per-day success/failure count is printed at the end.

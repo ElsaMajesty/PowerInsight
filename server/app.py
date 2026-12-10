@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""PowerInsight 本地数据服务（零第三方依赖，只用标准库）。
+"""PowerInsight local data service (stdlib only, no third-party dependencies).
 
-    python3 server/app.py                # 默认 0.0.0.0:1881
+    python3 server/app.py                # default 0.0.0.0:1881
     PI_DB=... PI_PORT=1881 python3 server/app.py
 
-为什么不用 FastAPI/Flask：本项目要求"本地跑、不装额外环境"。
-SQLite 只读 + JSON 输出，标准库 http.server 足够，且换台电脑也能起来。
+Why not FastAPI/Flask: the project requires "runs locally, no extra environment".
+Read-only SQLite + JSON output; stdlib http.server is enough and works on any machine.
 """
 import argparse
 import hashlib
@@ -31,12 +31,12 @@ ADMIN_USER = os.environ.get("PI_ADMIN_USER", "张宝琦")
 
 
 def canon_user(name):
-    """`admin` 是历史别名，统一映射到正式管理员名。"""
+    """`admin` is a legacy alias, mapped to the canonical administrator name."""
     name = (name or "").strip()
     return ADMIN_USER if name == "admin" else name
 
 _ROOT = Path(__file__).resolve().parent.parent
-# 仓库布局：根/web；release 布局：server/app.py 与 index.html 同级目录
+# Repo layout: /web at root; release layout: index.html sits next to server/app.py
 WEB_DIR = _ROOT / "web" if (_ROOT / "web" / "index.html").exists() else _ROOT
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -55,7 +55,7 @@ _local = threading.local()
 
 
 def conn():
-    """每个线程一个连接（sqlite3 连接不能跨线程共享）。"""
+    """One connection per thread (sqlite3 connections cannot be shared across threads)."""
     c = getattr(_local, "c", None)
     if c is None:
         c = sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True, check_same_thread=False)
@@ -82,17 +82,17 @@ def one(sql, args=()):
 def need_date(p, name="date", default=None):
     v = p.get(name) or default
     if not v:
-        raise ApiError(400, "INVALID_PARAM", f"缺少参数 {name}")
+        raise ApiError(400, "INVALID_PARAM", f"Missing parameter {name}")
     try:
         datetime.strptime(v, "%Y-%m-%d")
     except ValueError:
-        raise ApiError(400, "INVALID_PARAM", f"{name} 必须是 YYYY-MM-DD")
+        raise ApiError(400, "INVALID_PARAM", f"{name} must be YYYY-MM-DD")
     return v
 
 
-# ---------------------------------------------------------------- 认证
-# 账号存在库里的 app_user（服务本身用只读连接，写账号时临时开可写连接）；
-# 会话存在 app_session，token 落库，服务重启后仍然有效。
+# ---------------------------------------------------------------- auth
+# Accounts live in app_user (the service reads with a read-only connection and opens a writable one for account writes);
+# Sessions live in app_session; the token is persisted, so it survives a restart.
 
 def rw():
     c = sqlite3.connect(DB_PATH, timeout=5)
@@ -101,7 +101,7 @@ def rw():
 
 
 def ensure_user_table(path):
-    """建/升级账号与会话表，并种一个默认管理员（服务本身是只读的）。"""
+    """Create/upgrade the account and session tables and seed the default admin (the service itself stays read-only)."""
     c = sqlite3.connect(path)
     c.execute("""CREATE TABLE IF NOT EXISTS app_user (
         username TEXT PRIMARY KEY, salt TEXT, pwd_hash TEXT,
@@ -123,17 +123,17 @@ def ensure_user_table(path):
         c.execute("""INSERT INTO app_user
                      (username, salt, pwd_hash, display_name, created_at, last_login, role, status)
                      VALUES (?,?,?,?,?,?,?,?)""",
-                  (admin_name, salt, h, "张宝琦", datetime.now().isoformat(timespec="seconds"),
+                  (admin_name, salt, h, "Baoqi Zhang", datetime.now().isoformat(timespec="seconds"),
                    None, "admin", "active"))
-        print(f"[server] 已建默认账号 {admin_name}（密码见 PI_ADMIN_PASSWORD 或内置默认）")
+        print(f"[server] default account created: {admin_name} (password = PI_ADMIN_PASSWORD or built-in default)")
     else:
-        # 老库把 admin 迁成正式管理员名（会话表一起改，登录态不丢）
+        # migrate the legacy admin name in old databases (sessions too, so logins survive)
         has_cn = c.execute("SELECT COUNT(*) FROM app_user WHERE username=?",
                            ("张宝琦",)).fetchone()[0]
         if has_cn == 0 and c.execute("SELECT COUNT(*) FROM app_user WHERE username='admin'").fetchone()[0]:
             c.execute("UPDATE app_user SET username=? WHERE username='admin'", ("张宝琦",))
             c.execute("UPDATE app_session SET username=? WHERE username='admin'", ("张宝琦",))
-        c.execute("UPDATE app_user SET role='admin', status='active', display_name='张宝琦'"
+        c.execute("UPDATE app_user SET role='admin', status='active', display_name='Baoqi Zhang'"
                   " WHERE username IN ('张宝琦','admin')")
     c.commit()
     c.close()
@@ -183,11 +183,11 @@ def check_register(body):
     password = body.get("password") or ""
     display = (body.get("displayName") or "").strip() or username
     if not (3 <= len(username) <= 20) or not all(ch.isalnum() or ch == "_" for ch in username):
-        raise ApiError(400, "INVALID_PARAM", "账号需 3~20 位字母、数字或下划线")
+        raise ApiError(400, "INVALID_PARAM", "Username must be 3-20 letters, digits or underscores")
     if len(password) < 8:
-        raise ApiError(400, "INVALID_PARAM", "密码至少 8 位")
+        raise ApiError(400, "INVALID_PARAM", "Password must be at least 8 characters")
     if len(display) > 20:
-        raise ApiError(400, "INVALID_PARAM", "显示名不超过 20 个字")
+        raise ApiError(400, "INVALID_PARAM", "Display name must be 20 characters or fewer")
     return username, password, display
 
 
@@ -198,10 +198,10 @@ def do_login(body):
     row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
     if not row or not hmac.compare_digest(hash_pwd(row["salt"], password), row["pwd_hash"]):
         c.close()
-        raise ApiError(401, "AUTH_FAILED", "账号或密码不正确")
+        raise ApiError(401, "AUTH_FAILED", "Incorrect username or password")
     if (row["status"] or "active") != "active":
         c.close()
-        raise ApiError(403, "ACCOUNT_DISABLED", "账号已被停用，请联系管理员")
+        raise ApiError(403, "ACCOUNT_DISABLED", "This account is disabled, please contact the administrator")
     c.execute("UPDATE app_user SET last_login=? WHERE username=?",
               (datetime.now().isoformat(timespec="seconds"), username))
     c.commit()
@@ -213,13 +213,13 @@ def do_login(body):
 
 def do_register(body):
     if not ALLOW_REGISTER:
-        raise ApiError(403, "REGISTER_CLOSED", "本机已关闭注册（PI_ALLOW_REGISTER=0）")
+        raise ApiError(403, "REGISTER_CLOSED", "Registration is closed on this machine (PI_ALLOW_REGISTER=0)")
     username, password, display = check_register(body)
     salt = secrets.token_hex(8)
     c = rw()
     if c.execute("SELECT 1 FROM app_user WHERE username=?", (username,)).fetchone():
         c.close()
-        raise ApiError(409, "USER_EXISTS", "这个账号已被注册")
+        raise ApiError(409, "USER_EXISTS", "This username is already taken")
     c.execute("""INSERT INTO app_user
                  (username, salt, pwd_hash, display_name, created_at, last_login, role, status)
                  VALUES (?,?,?,?,?,?,?,?)""",
@@ -235,13 +235,13 @@ def do_register(body):
 def do_change_password(body, handler):
     row = session_user(token_of(handler, body))
     if not row:
-        raise ApiError(401, "AUTH_REQUIRED", "请先登录")
+        raise ApiError(401, "AUTH_REQUIRED", "Please sign in first")
     old = body.get("oldPassword") or ""
     new = body.get("newPassword") or ""
     if not hmac.compare_digest(hash_pwd(row["salt"], old), row["pwd_hash"]):
-        raise ApiError(401, "AUTH_FAILED", "原密码不正确")
+        raise ApiError(401, "AUTH_FAILED", "Current password is incorrect")
     if len(new) < 8:
-        raise ApiError(400, "INVALID_PARAM", "新密码至少 8 位")
+        raise ApiError(400, "INVALID_PARAM", "New password must be at least 8 characters")
     salt = secrets.token_hex(8)
     c = rw()
     c.execute("UPDATE app_user SET salt=?, pwd_hash=? WHERE username=?",
@@ -250,10 +250,10 @@ def do_change_password(body, handler):
     c.commit()
     c.close()
     token, exp = issue_token(row["username"])
-    return {"success": True, "token": token, "expiresAt": exp, "message": "密码已更新，其他设备已失效"}
+    return {"success": True, "token": token, "expiresAt": exp, "message": "Password updated; other devices have been signed out"}
 
 
-# ---------------------------------------------------------------- 业务查询
+# ---------------------------------------------------------------- data queries
 
 def api_health(p):
     cal = one("SELECT MIN(date), MAX(date), COUNT(*) FROM calendar")
@@ -267,7 +267,7 @@ def api_health(p):
         "dateTo": cal[1] if cal else None,
         "days": cal[2] if cal else 0,
         "sizeMb": round(DB_PATH.stat().st_size / 1024 / 1024, 1) if ready else None,
-        "source": "datasets_四类（仿真数据）",
+        "source": "datasets_4 (simulated data)",
     }
 
 
@@ -297,7 +297,7 @@ def api_day(p):
     d = need_date(p)
     cal = one("SELECT * FROM calendar WHERE date=?", (d,))
     if not cal:
-        raise ApiError(404, "NO_DATA", f"库里没有 {d} 这一天")
+        raise ApiError(404, "NO_DATA", f"No data for {d}")
     unit = one("SELECT * FROM unit_day_summary WHERE date=?", (d,))
     spot = one("SELECT * FROM spot_day_summary WHERE date=? AND category='全部类型'", (d,))
     sup = one("SELECT * FROM supply_day_summary WHERE date=? AND data_type='日前'", (d,))
@@ -318,7 +318,7 @@ def api_map_overview(p):
     d = need_date(p)
     ov = one("SELECT * FROM map_day_overview WHERE date=?", (d,))
     if not ov:
-        raise ApiError(404, "NO_DATA", f"没有 {d} 的机组分布")
+        raise ApiError(404, "NO_DATA", f"No unit breakdown for {d}")
     cities = q("SELECT * FROM map_city_day WHERE date=? ORDER BY capacity_mw DESC", (d,))
     groups = q("SELECT * FROM map_group_day WHERE date=? ORDER BY capacity_mw DESC", (d,))
     types = q("SELECT * FROM map_type_day WHERE date=? ORDER BY capacity_mw DESC", (d,))
@@ -350,7 +350,7 @@ def api_map_nodes(p):
                  FROM node n LEFT JOIN node_day_stat s ON s.node = n.name AND s.date = ?
                  ORDER BY s.avg_price DESC""", (d,))
     if not nodes:
-        raise ApiError(404, "NO_DATA", f"没有 {d} 的节点电价")
+        raise ApiError(404, "NO_DATA", f"No nodal prices for {d}")
     return {"success": True, "date": d, "count": len(nodes),
             "nodes": [dict(r) for r in nodes]}
 
@@ -359,11 +359,11 @@ def api_node_curve(p):
     d = need_date(p)
     name = p.get("node")
     if not name:
-        raise ApiError(400, "INVALID_PARAM", "缺少参数 node")
+        raise ApiError(400, "INVALID_PARAM", "Missing parameter node")
     rows = q("SELECT point, price FROM node_price WHERE date=? AND node=? ORDER BY point", (d, name))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有 {d} {name} 的曲线")
-    return {"success": True, "date": d, "node": name, "unit": "元/MWh",
+        raise ApiError(404, "NO_DATA", f"No curve for {name} on {d}")
+    return {"success": True, "date": d, "node": name, "unit": "CNY/MWh",
             "series": [{"point": r["point"], "price": r["price"]} for r in rows]}
 
 
@@ -380,10 +380,10 @@ def api_price_spot(p):
     d = need_date(p)
     points = int(p.get("points") or 96)
     if points not in (24, 96):
-        raise ApiError(400, "INVALID_PARAM", "points 只允许 24 或 96")
+        raise ApiError(400, "INVALID_PARAM", "points must be 24 or 96")
     summary = one("SELECT * FROM spot_day_summary WHERE date=? AND category='全部类型'", (d,))
     if not summary:
-        raise ApiError(404, "NO_DATA", f"没有 {d} 的现货出清")
+        raise ApiError(404, "NO_DATA", f"No spot clearing result for {d}")
     out = {}
     for cat in ("全部类型", "新能源", "火电"):
         for dt in ("da", "rt"):
@@ -398,7 +398,7 @@ def api_price_spot(p):
     cats = q("""SELECT category, da_energy, da_price, rt_energy, rt_price,
                        morning_price, noon_price, evening_price
                 FROM spot_day_summary WHERE date=?""", (d,))
-    return {"success": True, "date": d, "points": points, "unit": "元/MWh",
+    return {"success": True, "date": d, "points": points, "unit": "CNY/MWh",
             "series": out, "summary": [dict(r) for r in cats]}
 
 
@@ -406,10 +406,10 @@ def api_price_spread(p):
     d = need_date(p)
     rows = q("SELECT point, time, spread, cls FROM spot_spread WHERE date=? ORDER BY point", (d,))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有 {d} 的价差")
+        raise ApiError(404, "NO_DATA", f"No spread data for {d}")
     pos = sum(1 for r in rows if (r["spread"] or 0) > 0)
     neg = sum(1 for r in rows if (r["spread"] or 0) < 0)
-    return {"success": True, "date": d, "unit": "元/MWh",
+    return {"success": True, "date": d, "unit": "CNY/MWh",
             "series": [dict(r) for r in rows],
             "stats": {"positive": pos, "negative": neg, "zero": len(rows) - pos - neg,
                       "max": max(r["spread"] or 0 for r in rows),
@@ -419,7 +419,7 @@ def api_price_spread(p):
 def api_price_trade(p):
     month = p.get("month")
     if not month:
-        raise ApiError(400, "INVALID_PARAM", "缺少参数 month（YYYY-MM）")
+        raise ApiError(400, "INVALID_PARAM", "Missing parameter month (YYYY-MM)")
     rows = q("""SELECT period, trade_type, volume, price FROM trade_month
                 WHERE month=? AND trade_type='汇总数据' ORDER BY rowid""", (month,))
     s = one("SELECT * FROM trade_month_summary WHERE month=?", (month,))
@@ -434,10 +434,10 @@ def api_supply(p):
     dt = p.get("dataType") or "日前"
     points = int(p.get("points") or 96)
     if points not in (24, 96):
-        raise ApiError(400, "INVALID_PARAM", "points 只允许 24 或 96")
+        raise ApiError(400, "INVALID_PARAM", "points must be 24 or 96")
     rows = q("SELECT * FROM supply WHERE date=? AND data_type=? ORDER BY point", (d, dt))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有 {d} {dt} 的供需数据")
+        raise ApiError(404, "NO_DATA", f"No supply-demand data for {d} ({dt})")
     keys = [("load", "load_tie_line"), ("wind", "wind_total"), ("solar", "solar_total"),
             ("hydro", "hydro_total"), ("nonMarketFire", "non_market_fire"),
             ("clearingSpace", "clearing_space")]
@@ -465,7 +465,7 @@ def api_weather(p):
     rows = q("""SELECT city, region, element, avg_value, max_value, min_value
                 FROM weather_day WHERE date=? ORDER BY region, city""", (d,))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有 {d} 的气象数据")
+        raise ApiError(404, "NO_DATA", f"No weather data for {d}")
     return {"success": True, "date": d, "cities": [dict(r) for r in rows]}
 
 
@@ -473,7 +473,7 @@ def api_load(p):
     d = need_date(p)
     day = one("SELECT * FROM load_day WHERE date=?", (d,))
     if not day:
-        raise ApiError(404, "NO_DATA", f"没有 {d} 的用电数据")
+        raise ApiError(404, "NO_DATA", f"No load data for {d}")
     ind = q("SELECT * FROM load_industry WHERE date=? ORDER BY act_mwh DESC", (d,))
     return {"success": True, "date": d, "day": dict(day),
             "industries": [dict(r) for r in ind]}
@@ -487,18 +487,18 @@ def api_forecast_multi(p):
         row = one("SELECT MAX(run_date) FROM forecast_multi")
         run = row[0] if row else None
     if not run:
-        raise ApiError(404, "NO_DATA", "库里没有多日预测")
+        raise ApiError(404, "NO_DATA", "No multi-day forecast in the database")
     days = q("""SELECT target_date, point, time, value FROM forecast_multi
                 WHERE run_date=? ORDER BY target_date, point""", (run,))
     if not days:
-        raise ApiError(404, "NO_DATA", f"没有 {run} 的多日预测")
+        raise ApiError(404, "NO_DATA", f"No multi-day forecast for run {run}")
     table = q("SELECT * FROM forecast_multi_day WHERE run_date=? ORDER BY target_date", (run,))
     grouped = {}
     for r in days:
         g = grouped.setdefault(r["target_date"], {"values": [], "times": []})
         g["values"].append(r["value"])
         g["times"].append(r["time"])
-    return {"success": True, "runDate": run, "unit": "元/MWh", "pointSize": 96,
+    return {"success": True, "runDate": run, "unit": "CNY/MWh", "pointSize": 96,
             "priceType": "日前", "days": [dict(r) for r in table],
             "series": [{"date": k, "values": v["values"]} for k, v in grouped.items()]}
 
@@ -509,16 +509,16 @@ def api_forecast_ten(p):
         row = one("SELECT MAX(run_date) FROM forecast_ten")
         run = row[0] if row else None
     if not run:
-        raise ApiError(404, "NO_DATA", "库里没有旬度预测")
+        raise ApiError(404, "NO_DATA", "No 10-day forecast in the database")
     rows = q("""SELECT target_date, point, time, value FROM forecast_ten
                 WHERE run_date=? ORDER BY target_date, point""", (run,))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有 {run} 的旬度预测")
+        raise ApiError(404, "NO_DATA", f"No 10-day forecast for run {run}")
     days = q("SELECT * FROM forecast_ten_day WHERE run_date=? ORDER BY target_date", (run,))
     grouped = {}
     for r in rows:
         grouped.setdefault(r["target_date"], []).append(r["value"])
-    return {"success": True, "runDate": run, "pointSize": 24, "unit": "元/MWh",
+    return {"success": True, "runDate": run, "pointSize": 24, "unit": "CNY/MWh",
             "days": [dict(r) for r in days],
             "series": [{"date": k, "values": v} for k, v in grouped.items()]}
 
@@ -529,16 +529,16 @@ def api_forecast_month(p):
         row = one("SELECT MAX(month) FROM forecast_month")
         month = row[0] if row else None
     if not month:
-        raise ApiError(404, "NO_DATA", "库里没有月度预测")
+        raise ApiError(404, "NO_DATA", "No monthly forecast in the database")
     rows = q("""SELECT target_date, point, value FROM forecast_month
                 WHERE month=? ORDER BY target_date, point""", (month,))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有 {month} 的月度预测")
+        raise ApiError(404, "NO_DATA", f"No monthly forecast for {month}")
     grouped = {}
     for r in rows:
         grouped.setdefault(r["target_date"], []).append(r["value"])
     days = q("SELECT * FROM forecast_month_day WHERE month=? ORDER BY target_date", (month,))
-    return {"success": True, "month": month, "pointSize": 24, "unit": "元/MWh",
+    return {"success": True, "month": month, "pointSize": 24, "unit": "CNY/MWh",
             "days": [dict(r) for r in days],
             "series": [{"date": k, "values": v} for k, v in grouped.items()]}
 
@@ -549,10 +549,10 @@ def api_forecast_similar(p):
         row = one("SELECT MAX(run_date) FROM similar_day")
         run = row[0] if row else None
     if not run:
-        raise ApiError(404, "NO_DATA", "库里没有相似日")
+        raise ApiError(404, "NO_DATA", "No similar-day records in the database")
     rows = q("SELECT * FROM similar_day WHERE run_date=? ORDER BY rank", (run,))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有 {run} 的相似日")
+        raise ApiError(404, "NO_DATA", f"No similar days for run {run}")
     return {"success": True, "runDate": run, "ranking": [dict(r) for r in rows]}
 
 
@@ -583,59 +583,59 @@ def api_month_coal(p):
 
 
 def api_node_heat(p):
-    """节点 × 时点电价矩阵（地图页/电价页热力图用）。"""
+    """Node x time price matrix (used by the heatmaps on the map and price views)."""
     d = need_date(p)
     rows = q("SELECT node, point, price FROM node_price WHERE date=? ORDER BY node", (d,))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有 {d} 的节点电价")
+        raise ApiError(404, "NO_DATA", f"No nodal prices for {d}")
     stat = q("SELECT node, avg_price, congested FROM node_day_stat WHERE date=? "
              "ORDER BY avg_price DESC", (d,))
     names = [r["node"] for r in stat if any(x["node"] == r["node"] for x in rows[:1])]
-    # 按 node_day_stat 排序，保证"最贵的在最上面"
+    # order by node_day_stat so the most expensive nodes come first
     order = [r["node"] for r in stat]
     grid_map = {}
     for r in rows:
         grid_map.setdefault(r["node"], {})[r["point"]] = r["price"]
     order = [n for n in order if n in grid_map] or list(grid_map)
     grid = [[grid_map[n].get(i) for i in range(1, 97)] for n in order]
-    return {"success": True, "date": d, "unit": "元/MWh", "nodes": order,
+    return {"success": True, "date": d, "unit": "CNY/MWh", "nodes": order,
             "times": ["%02d:%02d" % ((i - 1) // 4, ((i - 1) % 4) * 15) for i in range(1, 97)],
             "grid": grid}
 
 
 def api_forecast_accuracy(p):
-    """预测 vs 实际：只在目标日已经有真实日前电价时算 MAPE / 偏差。"""
+    """Forecast vs actual: MAPE / bias are computed only when the target day already has real day-ahead prices."""
     run = p.get("runDate")
     if not run:
         row = one("SELECT MAX(run_date) AS r FROM forecast_multi")
         run = row["r"] if row else None
     if not run:
-        raise ApiError(404, "NO_DATA", "库里没有预测结果")
+        raise ApiError(404, "NO_DATA", "No forecast results in the database")
     rows = q("SELECT target_date, point, value, price_type FROM forecast_multi "
              "WHERE run_date=? ORDER BY target_date, point", (run,))
     if not rows:
-        raise ApiError(404, "NO_DATA", f"没有运行日 {run} 的预测")
+        raise ApiError(404, "NO_DATA", f"No forecast for run date {run}")
     last = one("SELECT MAX(date) AS d FROM spot")["d"]
     days = []
     for td in sorted({r["target_date"] for r in rows}):
         if td > last:
-            days.append({"date": td, "status": "未到日", "mape": None, "bias": None})
+            days.append({"date": td, "status": "Not yet due", "mape": None, "bias": None})
             continue
         pred = [r["value"] for r in rows if r["target_date"] == td and r["price_type"] in ("日前电价", "日前")]
         act_rows = q("SELECT point, price FROM spot WHERE date=? AND category='全部类型' "
                      "AND data_type='da' ORDER BY point", (td,))
         act = [r["price"] for r in act_rows]
         if not pred or not act:
-            days.append({"date": td, "status": "缺数据", "mape": None, "bias": None})
+            days.append({"date": td, "status": "No actuals", "mape": None, "bias": None})
             continue
         n = min(len(pred), len(act))
         pairs = [(pred[i], act[i]) for i in range(n) if act[i] not in (None, 0)]
         if not pairs:
-            days.append({"date": td, "status": "缺数据", "mape": None, "bias": None})
+            days.append({"date": td, "status": "No actuals", "mape": None, "bias": None})
             continue
         mape = sum(abs(pp - aa) / abs(aa) for pp, aa in pairs) / len(pairs) * 100
         bias = sum(pp - aa for pp, aa in pairs) / len(pairs)
-        days.append({"date": td, "status": "可评估", "mape": round(mape, 2),
+        days.append({"date": td, "status": "Scored", "mape": round(mape, 2),
                      "bias": round(bias, 1),
                      "predAvg": round(sum(pp for pp, _ in pairs) / len(pairs), 1),
                      "actAvg": round(sum(aa for _, aa in pairs) / len(pairs), 1)})
@@ -643,7 +643,7 @@ def api_forecast_accuracy(p):
 
 
 def api_report_daily(p):
-    """当日六组指标，供「导出日报」用，口径与各页面一致。"""
+    """Six metric groups for the daily report export, using the same definitions as the views."""
     d = need_date(p)
     spot = one("SELECT * FROM spot_day_summary WHERE date=? AND category='全部类型'", (d,))
     sup = one("SELECT * FROM supply_day_summary WHERE date=? AND data_type='日前'", (d,))
@@ -711,17 +711,17 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self._send(200, {"success": True})
 
-    # ---------------------------------------------------------- 静态文件（Web 版）
+    # ---------------------------------------------------------- static files (web app)
     def _static(self, path):
         if not WEB_DIR.exists():
             return self._send(404, {"success": False, "error": {
-                "code": "NOT_FOUND", "message": "没有 web/ 目录，Web 版未部署"}})
+                "code": "NOT_FOUND", "message": "No web/ directory: the web app is not deployed"}})
         rel = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
-        # 简单的目录穿越防护
+        # basic path-traversal guard
         target = (WEB_DIR / rel).resolve()
         if not str(target).startswith(str(WEB_DIR.resolve())) or not target.is_file():
             return self._send(404, {"success": False, "error": {
-                "code": "NOT_FOUND", "message": f"找不到静态资源：{path}"}})
+                "code": "NOT_FOUND", "message": f"Static asset not found: {path}"}})
         body = target.read_bytes()
         self.send_response(200)
         self.send_header("Content-Type", MIME.get(target.suffix.lower(), "application/octet-stream"))
@@ -746,7 +746,7 @@ class Handler(BaseHTTPRequestHandler):
             row = session_user(token_of(self))
             if not row:
                 return self._send(401, {"success": False, "error": {
-                    "code": "AUTH_REQUIRED", "message": "未登录或登录已过期"}})
+                    "code": "AUTH_REQUIRED", "message": "Not signed in, or the session has expired"}})
             return self._send(200, {"success": True, "user": user_public(row)})
 
         fn = ROUTES.get(u.path)
@@ -758,10 +758,10 @@ class Handler(BaseHTTPRequestHandler):
             except Exception as e:  # noqa: BLE001
                 return self._send(500, {"success": False, "error": {"code": "INTERNAL", "message": repr(e)}})
 
-        # 静态资源：/ 、/app.js、/styles.css、/favicon.svg ……
+        # static assets: /, /app.js, /styles.css, /favicon.svg ...
         if u.path.startswith("/api/"):
             return self._send(404, {"success": False, "error": {
-                "code": "NOT_FOUND", "message": f"没有这个接口：{u.path}"}})
+                "code": "NOT_FOUND", "message": f"No such endpoint: {u.path}"}})
         return self._static(u.path)
 
     def do_POST(self):
@@ -772,7 +772,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(raw or b"{}")
         except json.JSONDecodeError:
             return self._send(400, {"success": False, "error": {
-                "code": "INVALID_PAYLOAD", "message": "请求体不是合法 JSON"}})
+                "code": "INVALID_PAYLOAD", "message": "Request body is not valid JSON"}})
         try:
             if u.path == "/api/auth/login":
                 return self._send(200, do_login(body))
@@ -785,7 +785,7 @@ class Handler(BaseHTTPRequestHandler):
                     c.execute("DELETE FROM app_session WHERE token=?", (token,))
                     c.commit()
                     c.close()
-                return self._send(200, {"success": True, "message": "已退出登录"})
+                return self._send(200, {"success": True, "message": "Signed out"})
             if u.path == "/api/auth/change-password":
                 return self._send(200, do_change_password(body, self))
         except ApiError as e:
@@ -793,7 +793,7 @@ class Handler(BaseHTTPRequestHandler):
         except Exception as e:  # noqa: BLE001
             return self._send(500, {"success": False, "error": {"code": "INTERNAL", "message": repr(e)}})
         return self._send(404, {"success": False, "error": {
-            "code": "NOT_FOUND", "message": f"没有这个接口：{u.path}"}})
+            "code": "NOT_FOUND", "message": f"No such endpoint: {u.path}"}})
 
 
 def main():
@@ -806,18 +806,18 @@ def main():
     DB_PATH = Path(args.db)
     PORT = args.port
     if not DB_PATH.exists():
-        print(f"[server] 找不到库 {DB_PATH}，先跑 python3 etl/build_db.py")
+        print(f"[server] database not found: {DB_PATH} - run python3 etl/build_db.py first")
         sys.exit(1)
     ensure_user_table(DB_PATH)
     srv = ThreadingHTTPServer((args.host, PORT), Handler)
-    print(f"[server] 库 {DB_PATH}（{DB_PATH.stat().st_size / 1024 / 1024:.0f} MB）")
-    print(f"[server] 监听 http://{args.host}:{PORT}  {len(ROUTES)} 个数据接口 + 4 个认证接口")
+    print(f"[server] database {DB_PATH} ({DB_PATH.stat().st_size / 1024 / 1024:.0f} MB)")
+    print(f"[server] listening on http://{args.host}:{PORT}  {len(ROUTES)} data endpoints + 4 auth endpoints")
     if WEB_DIR.exists():
-        print(f"[server] Web 版：http://127.0.0.1:{PORT}/  （{WEB_DIR}）")
+        print(f"[server] web app: http://127.0.0.1:{PORT}/  ({WEB_DIR})")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\n[server] 停止")
+        print("\n[server] stopped")
 
 
 if __name__ == "__main__":

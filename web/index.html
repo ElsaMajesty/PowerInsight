@@ -1,110 +1,110 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>PowerInsight · 陕西电力市场监测</title>
-<meta name="description" content="PowerInsight：陕西电力市场机组分布、现货电价、供需平衡与电价预测（本地数据库版）" />
+<title>PowerInsight · Shaanxi Power Market Monitor</title>
+<meta name="description" content="PowerInsight: unit map, spot prices, supply-demand balance and price forecasts for the Shaanxi power market (local database edition)" />
 <link rel="icon" href="favicon.svg" type="image/svg+xml" />
 <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-<!-- 登录 -->
+<!-- Sign in -->
 <section id="authScreen" class="auth">
   <div class="auth-card">
     <div class="auth-logo">⚡</div>
     <h1>PowerInsight</h1>
-    <p class="auth-sub">陕西电力市场 · 监测与价格预测</p>
+    <p class="auth-sub">Shaanxi Power Market · Monitoring &amp; Price Forecast</p>
 
     <div class="auth-tabs" role="tablist">
-      <button class="auth-tab is-on" data-mode="login" role="tab">登录</button>
-      <button class="auth-tab" data-mode="register" role="tab">注册</button>
+      <button class="auth-tab is-on" data-mode="login" role="tab">Sign in</button>
+      <button class="auth-tab" data-mode="register" role="tab">Register</button>
     </div>
 
     <form id="authForm" autocomplete="on">
       <label class="field">
-        <span>账号</span>
+        <span>Username</span>
         <input id="username" name="username" value="张宝琦" autocapitalize="none" spellcheck="false" required />
       </label>
       <label class="field" id="displayRow" hidden>
-        <span>显示名</span>
-        <input id="displayName" name="displayName" placeholder="答辩时显示的名字" maxlength="20" />
+        <span>Display name</span>
+        <input id="displayName" name="displayName" placeholder="Name shown in the app" maxlength="20" />
       </label>
       <label class="field">
-        <span>密码</span>
+        <span>Password</span>
         <input id="password" name="password" type="password" required />
       </label>
       <p id="authError" class="auth-error" hidden></p>
-      <button id="authSubmit" class="btn-primary" type="submit">登 录</button>
+      <button id="authSubmit" class="btn-primary" type="submit">Sign in</button>
     </form>
 
-    <p class="auth-hint">本地库 2020-01-01 ~ 2026-12-31 · 数据服务 <span id="hostHint"></span></p>
+    <p class="auth-hint">Local database 2020-01-01 ~ 2026-12-31 · Data service <span id="hostHint"></span></p>
   </div>
 </section>
 
-<!-- 主应用 -->
+<!-- Main app -->
 <div id="app" hidden>
   <header class="top">
-    <div class="brand">⚡ <b>PowerInsight</b><span class="brand-sub">陕西电力市场</span></div>
+    <div class="brand">⚡ <b>PowerInsight</b><span class="brand-sub">Shaanxi Power Market</span></div>
     <div class="tools">
-      <button id="btnExport" class="ghost" title="按当日数据导出 Markdown 日报">导出日报</button>
+      <button id="btnExport" class="ghost" title="Export a Markdown daily report for the selected date">Daily report</button>
       <div class="date-wrap">
-        <button id="btnLatest" class="ghost" title="跳到库里最新一天">最新</button>
+        <button id="btnLatest" class="ghost" title="Jump to the latest date in the database">Latest</button>
         <input id="dateInput" type="date" />
       </div>
       <div class="user-menu">
         <button id="userBtn" class="ghost"><span id="userName">—</span> ▾</button>
         <div id="userPop" class="pop" hidden>
-          <button id="btnChangePwd">修改密码</button>
-          <button id="btnLogout">退出登录</button>
+          <button id="btnChangePwd">Change password</button>
+          <button id="btnLogout">Sign out</button>
         </div>
       </div>
     </div>
   </header>
 
   <nav class="tabs" id="tabs">
-    <button class="tab is-on" data-view="map">地图</button>
-    <button class="tab" data-view="price">电价</button>
-    <button class="tab" data-view="supply">供需</button>
-    <button class="tab" data-view="forecast">预测</button>
+    <button class="tab is-on" data-view="map">Map</button>
+    <button class="tab" data-view="price">Prices</button>
+    <button class="tab" data-view="supply">Supply</button>
+    <button class="tab" data-view="forecast">Forecast</button>
   </nav>
 
   <main id="view" class="view"></main>
   <footer class="foot">
-    <span>数据：datasets_四类（2020–2026，日频）</span>
+    <span>Data: 4 datasets (2020–2026, daily)</span>
     <span id="dbInfo"></span>
     <span id="ver" class="ver"></span>
   </footer>
 </div>
 
-<!-- 修改密码 -->
+<!-- Change password -->
 <div id="pwdModal" class="modal" hidden>
   <div class="modal-card">
-    <h3>修改密码</h3>
-    <label class="field"><span>原密码</span><input id="oldPwd" type="password" /></label>
-    <label class="field"><span>新密码（至少 8 位）</span><input id="newPwd" type="password" /></label>
+    <h3>Change password</h3>
+    <label class="field"><span>Current password</span><input id="oldPwd" type="password" /></label>
+    <label class="field"><span>New password (min 8 characters)</span><input id="newPwd" type="password" /></label>
     <p id="pwdError" class="auth-error" hidden></p>
     <div class="modal-actions">
-      <button class="ghost" id="pwdCancel">取消</button>
-      <button class="btn-primary" id="pwdSave">保存</button>
+      <button class="ghost" id="pwdCancel">Cancel</button>
+      <button class="btn-primary" id="pwdSave">Save</button>
     </div>
   </div>
 </div>
 
 <div id="tooltip" class="tooltip" hidden></div>
 
-<!-- 直接双击 index.html（file://）时的引导：浏览器里这些接口一律跑不通 -->
+<!-- Shown when index.html is opened directly (file://): the browser cannot reach the local API -->
 <div id="bootHint" class="boot" hidden>
   <div class="boot-card">
     <div class="boot-logo">⚡</div>
-    <h2>这个页面需要先启动本地数据服务</h2>
-    <p>你现在是双击打开的文件（<code>file://</code>），浏览器不允许它访问本地接口，所以页面是空白的。</p>
+    <h2>Start the local data service first</h2>
+    <p>You opened this file directly (<code>file://</code>), so the browser is not allowed to call the local API and the page stays blank.</p>
     <ol>
-      <li>在仓库目录双击 <b>启动.command</b>（或在终端执行 <code>python3 server/app.py</code>）</li>
-      <li>等终端出现 <code>Web 入口 http://127.0.0.1:1881</code></li>
-      <li>浏览器打开 <b>http://127.0.0.1:1881</b></li>
+      <li>In the repo folder, double-click <b>Start PowerInsight.command</b> (or run <code>python3 server/app.py</code> in a terminal)</li>
+      <li>Wait for <code>Web entry http://127.0.0.1:1881</code></li>
+      <li>Open <b>http://127.0.0.1:1881</b> in the browser</li>
     </ol>
-    <p class="boot-tip">账号 <b>张宝琦</b> · 密码 <b>Frozen ELSA 122159</b></p>
+    <p class="boot-tip">Account <b>张宝琦</b> · Password <b>Frozen ELSA 122159</b></p>
   </div>
 </div>
 <script>

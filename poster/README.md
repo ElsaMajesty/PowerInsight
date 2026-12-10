@@ -1,44 +1,14 @@
-# Poster（A3 / A4）
+# poster/
 
-## 版式
+A3/A4 system poster for M3.
 
-```
-┌───────────────────────────────┐
-│  POWERINSIGHT      储能智控·电价感知 │
-│  一句话价值：看电价，自动在低价时段充电     │
-├───────────────────────────────┤
-│                               │
-│   ┌────────┐  HTTP  ┌─────────┐ │
-│   │ RN App │ ─────► │ Node-RED│ │
-│   │ 4 页面 │ ◄───── │ 6 接口  │ │
-│   └────────┘        └────┬────┘ │
-│                          │ 状态机 │
-│                     ┌────▼────┐ │
-│                     │ Simulated│ │
-│                     │ Storage  │ │
-│                     └─────────┘ │
-├───────────────────────────────┤
-│ 三个能力：实时电价 / 电价预测 / 远程控设备 │
-│ 底部：组员 + 课程 + 仓库 QR 码           │
-└───────────────────────────┘
-```
+## Must contain
 
-## 必含内容
+- the four-layer chain: App (CPD) ↔ HTTP GET/POST ↔ Node-RED (CTCP) ↔ simulated hardware
+- the eight endpoints, with the single write endpoint highlighted
+- the data path: raw datasets → snapshots → SQLite → local API → web app
+- one screenshot per tab
 
-1. 产品名 + 一句话价值（不超过 12 字）
-2. 链路框图：**App ↔ HTTP ↔ Node-RED ↔ Hardware（simulated）** —— 评分明确点名
-3. 三到四条功能短语（不堆字）
-4. 技术标签：React Native · Node-RED 4.1.15 · HTTP JSON · Simulated hardware
-5. 组员名字 + 分工一行（CPD / CTCP）
-6. 仓库 QR 码（可选，方便老师看代码）
+## Output
 
-## 制作注意
-
-- 对比度足够，A3 一米外能读清；正文不小于 18pt
-- 不要放满屏代码截图；一张 Node-RED 流截图就够
-- 颜色不超过三种主色（建议深蓝底 + 蓝 / 黄点缀，和 App 一致）
-- 导出 PDF + PNG 各一份，贴板前先彩印一张校对
-
-## 交付位置
-
-成品文件放 `poster/PowerInsight-poster.pdf`（大文件也可以只放链接，但仓库里至少有一张缩略图）。
+Design at A3 300 dpi (3508 × 4961 px) and export a PDF plus a PNG. Keep the diagram readable from two metres: minimum 10 pt body text at A3.
