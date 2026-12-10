@@ -59,11 +59,11 @@ export default function GlassField({
             onPress={() => setReveal((v) => !v)}
             hitSlop={10}
             accessibilityRole="button"
-            accessibilityLabel={reveal ? '隐藏密码' : '显示密码'}
+            accessibilityLabel={reveal ? 'Hide password' : 'Show password'}
             accessibilityState={{ selected: reveal }}
             style={styles.eye}
           >
-            <Text style={styles.eyeTxt}>{reveal ? '隐藏' : '显示'}</Text>
+            <Text style={styles.eyeTxt}>{reveal ? 'Hide' : 'Show'}</Text>
           </Pressable>
         )}
       </View>

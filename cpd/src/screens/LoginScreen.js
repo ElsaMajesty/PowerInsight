@@ -53,9 +53,9 @@ export default function LoginScreen({ onLogin }) {
 
   const validate = () => {
     const e = email.trim();
-    if (!e) return '请先填邮箱';
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return '邮箱格式不对，检查一下 @ 和域名';
-    if (password.length < 6) return '密码至少 6 位';
+    if (!e) return 'Enter your email first';
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) return 'That email looks wrong — check the @ and the domain';
+    if (password.length < 6) return 'Password needs at least 6 characters';
     return null;
   };
 
@@ -93,10 +93,10 @@ export default function LoginScreen({ onLogin }) {
             {/* 玻璃卡片 */}
             <GlassSurface radius={glass.radiusLg} padded={false} style={styles.card}>
               <View style={styles.cardInner}>
-                <Text style={styles.title}>登录</Text>
+                <Text style={styles.title}>Sign in</Text>
 
                 <GlassField
-                  label="邮箱"
+                  label="Email"
                   value={email}
                   onChangeText={(t) => {
                     setEmail(t);
@@ -104,19 +104,19 @@ export default function LoginScreen({ onLogin }) {
                   }}
                   placeholder="name@xjtu.edu.cn"
                   keyboardType="email-address"
-                  accessibilityLabel="邮箱输入框"
+                  accessibilityLabel="Email field"
                 />
 
                 <GlassField
-                  label="密码"
+                  label="Password"
                   value={password}
                   onChangeText={(t) => {
                     setPassword(t);
                     if (error) setError(null);
                   }}
-                  placeholder="至少 6 位"
+                  placeholder="At least 6 characters"
                   secure
-                  accessibilityLabel="密码输入框"
+                  accessibilityLabel="Password field"
                 />
 
                 {/* 记住我：本地布尔状态，点一下翻转 */}
@@ -125,23 +125,23 @@ export default function LoginScreen({ onLogin }) {
                     onPress={() => setRemember((v) => !v)}
                     style={styles.remember}
                     accessibilityRole="checkbox"
-                    accessibilityLabel="记住我"
+                    accessibilityLabel="Remember me"
                     accessibilityState={{ checked: remember }}
                     hitSlop={8}
                   >
                     <View style={[styles.box, remember && styles.boxOn]}>
                       {remember && <View style={styles.tick} />}
                     </View>
-                    <Text style={styles.rememberTxt}>记住我</Text>
+                    <Text style={styles.rememberTxt}>Remember me</Text>
                   </Pressable>
 
                   <Pressable
-                    onPress={() => setError('演示版没有找回功能')}
+                    onPress={() => setError('Password reset is not available in the demo')}
                     hitSlop={8}
                     accessibilityRole="button"
-                    accessibilityLabel="忘记密码"
+                    accessibilityLabel="Forgot password"
                   >
-                    <Text style={styles.link}>忘记密码？</Text>
+                    <Text style={styles.link}>Forgot password?</Text>
                   </Pressable>
                 </View>
 
@@ -153,10 +153,10 @@ export default function LoginScreen({ onLogin }) {
                 )}
 
                 <GlassButton
-                  title="登录"
+                  title="Sign in"
                   onPress={submit}
                   loading={loading}
-                  accessibilityLabel="登录按钮"
+                  accessibilityLabel="Sign in button"
                 />
               </View>
             </GlassSurface>
