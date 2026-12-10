@@ -1,6 +1,6 @@
-// App 入口 + 导航
-// 未登录 → LoginScreen；登录后底部四个界面：地图 / 电价 / 供需 / 预测（对应 modules 的四个板块）。
-// 储能设备页不在底部页签里，从「地图」页右上角的设备入口进入，页面内有「返回」。
+// App entry and navigation.
+// Signed out -> LoginScreen. Signed in -> four bottom tabs: Map / Prices / Supply / Forecast.
+// The storage device screen sits behind the device button in the Map header, with a back button inside.
 import React, { useState } from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
@@ -23,16 +23,16 @@ const Tab = createBottomTabNavigator();
 const { colors } = appConfig;
 
 const TAB_ICONS = {
-  地图: ['map', 'map-outline'],
-  电价: ['flash', 'flash-outline'],
-  供需: ['speedometer', 'speedometer-outline'],
-  预测: ['trending-up', 'trending-up-outline'],
+  Map: ['map', 'map-outline'],
+  Prices: ['flash', 'flash-outline'],
+  Supply: ['speedometer', 'speedometer-outline'],
+  Forecast: ['trending-up', 'trending-up-outline'],
 };
 
-// 让导航容器的底色与页面一致，避免切 Tab 时闪白
+// Keep the navigation background in sync with the pages so tab switches do not flash white.
 const navTheme = {
   ...DefaultTheme,
-  dark: true,
+  dark: false,
   colors: {
     ...DefaultTheme.colors,
     primary: colors.primary,
@@ -67,12 +67,12 @@ function Tabs({ onOpenDevice }) {
           },
         })}
       >
-        <Tab.Screen name="地图">
+        <Tab.Screen name="Map">
           {(props) => <MapScreen {...props} onOpenDevice={onOpenDevice} />}
         </Tab.Screen>
-        <Tab.Screen name="电价" component={PriceScreen} />
-        <Tab.Screen name="供需" component={SupplyScreen} />
-        <Tab.Screen name="预测" component={ForecastScreen} />
+        <Tab.Screen name="Prices" component={PriceScreen} />
+        <Tab.Screen name="Supply" component={SupplyScreen} />
+        <Tab.Screen name="Forecast" component={ForecastScreen} />
       </Tab.Navigator>
     </NavigationContainer>
   );
@@ -102,7 +102,7 @@ export default function App() {
     <SafeAreaProvider>
       <AuthProvider>
         <ErrorBoundary>
-          <StatusBar style="light" />
+          <StatusBar style="dark" />
           <Root />
         </ErrorBoundary>
       </AuthProvider>

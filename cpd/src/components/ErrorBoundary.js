@@ -1,4 +1,4 @@
-// 兜底错误边界：单个页面渲染异常时不至于整屏白掉
+// 兜底错误边界：单个页面render error时不至于整屏白掉
 import React from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { appConfig } from '../theme';
@@ -16,8 +16,8 @@ export default class ErrorBoundary extends React.Component {
   }
 
   componentDidCatch(error, info) {
-    // 答辩演示时可在这里把信息打到控制台，方便定位
-    console.error('[PowerInsight] 渲染异常', error, info && info.componentStack);
+    // 答辩演示时可在这里把信息打到控制units，方便定位
+    console.error('[PowerInsight] render error', error, info && info.componentStack);
   }
 
   render() {
@@ -25,10 +25,10 @@ export default class ErrorBoundary extends React.Component {
     if (!error) return this.props.children;
     return (
       <View style={styles.wrap}>
-        <Text style={styles.title}>页面渲染出错</Text>
+        <Text style={styles.title}>Screen failed to render</Text>
         <Text style={styles.detail}>{String(error && error.message ? error.message : error)}</Text>
         <TouchableOpacity style={styles.btn} onPress={() => this.setState({ error: null })}>
-          <Text style={styles.btnText}>重新加载</Text>
+          <Text style={styles.btnText}>Reload</Text>
         </TouchableOpacity>
       </View>
     );

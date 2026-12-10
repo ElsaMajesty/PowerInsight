@@ -12,11 +12,11 @@ export default function HealthBanner() {
 
   if (healthError) {
     return (
-      <Banner tone="bad" title="后端未连接">
-        {`${healthError.code || 'NETWORK'} · 当前 BASE_URL 见 src/config.js，确认手机与电脑在同一 Wi-Fi。`}
+      <Banner tone="bad" title="Backend not connected">
+        {`${healthError.code || 'NETWORK'} · current BASE_URL is in src/config.js; keep phone and computer on the same Wi-Fi.`}
         <Text>{'  '}</Text>
         <TouchableOpacity onPress={refreshHealth}>
-          <Text style={{ color: colors.primary, fontWeight: '700' }}>重试</Text>
+          <Text style={{ color: colors.primary, fontWeight: '700' }}>Retry</Text>
         </TouchableOpacity>
       </Banner>
     );
@@ -24,8 +24,8 @@ export default function HealthBanner() {
 
   if (health && health.snapshotReady === false) {
     return (
-      <Banner tone="warn" title="后端在线，但数据快照未就绪">
-        接口会返回 NO_DATA，等数据侧导出快照后下拉刷新即可。
+      <Banner tone="warn" title="Backend online, snapshot not ready">
+        the API returns NO_DATA until the snapshot is exported; pull to refresh afterwards.
       </Banner>
     );
   }

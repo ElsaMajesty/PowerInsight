@@ -11,10 +11,10 @@
   const APP_VERSION = '1.1.0';
 
   const C = {
-    bg: '#0b1220', card: '#141c2f', cardAlt: '#1a2440', border: '#232d45',
-    primary: '#4c8dff', accent: '#ffb703', good: '#2a9d8f', bad: '#d62828',
-    warn: '#e9a13b', text: '#e9edf5', dim: '#c3cbda', muted: '#8b97ad',
-    wind: '#4cc9f0', solar: '#ffb703', hydro: '#06a77d', thermal: '#8d99ae', tie: '#b5179e',
+    bg: '#f4f7fc', card: '#ffffff', cardAlt: '#f3f6fb', border: '#e2e8f2',
+    primary: '#2563eb', accent: '#f59e0b', good: '#10a37f', bad: '#e0453f',
+    warn: '#e08a15', text: '#0f1b2e', dim: '#44506a', muted: '#7c879c',
+    wind: '#0ea5e9', solar: '#f59e0b', hydro: '#0d9488', thermal: '#94a3b8', tie: '#c026d3',
   };
 
   const $ = (sel, root = document) => root.querySelector(sel);
@@ -271,7 +271,7 @@
       }
 
       if (!o.stack && min < 0 && max > 0) {
-        ctx.beginPath(); ctx.strokeStyle = 'rgba(139,151,173,0.65)'; ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.strokeStyle = 'rgba(148,163,184,0.85)'; ctx.setLineDash([3, 3]);
         ctx.moveTo(padL, Y(0)); ctx.lineTo(w - padR, Y(0)); ctx.stroke(); ctx.setLineDash([]);
       }
 
@@ -434,7 +434,7 @@
   }
 
   function heatColor(t) {
-    const stops = [[26, 48, 92], [76, 141, 255], [255, 183, 3], [214, 40, 40]];
+    const stops = [[219, 234, 254], [96, 165, 250], [251, 191, 36], [239, 68, 68]];
     const p = Math.max(0, Math.min(1, t)) * (stops.length - 1);
     const i = Math.min(stops.length - 2, Math.floor(p));
     const f = p - i;
@@ -465,7 +465,7 @@
       const hi = flat.length ? flat[Math.floor(flat.length * 0.98)] : 1;
       o.values.forEach((row, r) => {
         row.forEach((v, c) => {
-          ctx.fillStyle = Number.isFinite(v) ? heatColor((v - lo) / (hi - lo || 1)) : '#161f33';
+          ctx.fillStyle = Number.isFinite(v) ? heatColor((v - lo) / (hi - lo || 1)) : '#f3f6fb';
           ctx.fillRect(padL + c * cw, padT + r * ch, Math.ceil(cw), Math.max(1, Math.ceil(ch) - 0.6));
         });
       });
@@ -529,7 +529,7 @@
         ctx.fillStyle = color; ctx.fill();
         if (n.congested) {
           ctx.beginPath(); ctx.arc(X(n.lng), Y(n.lat), on ? 11 : 8.5, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(214,40,40,.75)'; ctx.lineWidth = 1.4; ctx.stroke();
+          ctx.strokeStyle = 'rgba(224,69,63,.7)'; ctx.lineWidth = 1.4; ctx.stroke();
         }
         if (on || topNames.has(n.name)) {
           const text = en(n.name);

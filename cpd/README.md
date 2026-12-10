@@ -18,11 +18,25 @@ npm run check      # syntax check of every source file
 
 | Key | Meaning |
 | --- | --- |
-| `API_BASE_URL` | backend base, e.g. `http://192.168.1.20:1880`; emulator uses `http://10.0.2.2:1880` |
-| `USE_MOCK` | `true` serves `src/mock/*.json` instead of the backend |
+| `API_BASE_URL` | auth and data base, e.g. `http://10.179.44.13:1881`; Android emulator uses `http://10.0.2.2:1881` |
+| `DATA_API_BASE_URL` | read-only data service, same host and port as above |
+| `USE_MOCK` | `true` serves `src/mock/*.json` instead of the local service |
+| `USE_DEVICE_MOCK` | the storage device has no Python backend, so it always runs the on-device state machine |
 | `REQUEST_TIMEOUT` | request timeout in ms |
 
-Keep `USE_MOCK = false` for integration and demos.
+Keep `USE_MOCK = false` for real data. Start the data service first:
+`python3 server/app.py` in the repository root, then `curl http://<lan-ip>:1881/api/health`.
+
+### See it on a phone
+
+1. Phone and computer on the same Wi-Fi.
+2. `python3 server/app.py` in the repo root (port 1881).
+3. `cd cpd && npx expo start --lan`.
+4. Install Expo Go on the phone, scan the QR code, sign in with `张宝琦 / Frozen ELSA 122159`.
+5. If the LAN IP changes, edit `API_BASE_URL` and `DATA_API_BASE_URL` and restart the dev server.
+
+The screen is a light theme: drifting light orbs behind a glass card on the login page, then the
+four data tabs, with every chart drawn by `react-native-svg` instead of a chart library.
 
 ## Structure
 

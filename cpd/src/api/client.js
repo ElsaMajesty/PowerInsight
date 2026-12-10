@@ -15,19 +15,19 @@ export class ApiError extends Error {
   }
 }
 
-// 错误码 -> 中文提示 + 处理建议（答辩时能直接讲清楚每种失败）
+// Error code -> message plus the action that fixes it.
 const ERROR_TEXT = {
-  NO_DATA: { text: '该日期没有快照数据', hint: '换一个日期，或让后端重新导出快照。' },
-  INVALID_COMMAND: { text: '指令名不合法', hint: '只支持 setPower / setMode / setThresholds / chargeInLowPrice。' },
-  INVALID_PAYLOAD: { text: '指令参数不合法', hint: '检查 value 的取值是否在契约允许范围内。' },
-  INVALID_PARAM: { text: '查询参数不合法', hint: 'points 只允许 24 或 96，date 需为 YYYY-MM-DD。' },
-  DEVICE_OFFLINE: { text: '设备已关机', hint: '先执行开机（setPower on）再切换模式。' },
-  SOC_LIMIT: { text: 'SOC 已达边界', hint: '电量已满无法继续充电，或已空无法继续放电。' },
-  INTERNAL: { text: '后端内部异常', hint: '快照文件缺失或解析失败，检查 PI_SNAPSHOT_DIR。' },
-  TIMEOUT: { text: '请求超时', hint: '后端可能没启动，或手机与电脑不在同一 Wi-Fi。' },
-  NETWORK: { text: '连不上后端', hint: '检查 API_BASE_URL 是否为电脑当前局域网 IP，以及 1880 端口是否放通。' },
-  HTTP_ERROR: { text: 'HTTP 请求失败', hint: '看后端日志确认状态码。' },
-  UNKNOWN: { text: '未知错误', hint: '' },
+  NO_DATA: { text: 'No snapshot for that date', hint: 'Pick another date, or re-export the snapshot.' },
+  INVALID_COMMAND: { text: 'Unknown command', hint: 'Only setPower / setMode / setThresholds / chargeInLowPrice are supported.' },
+  INVALID_PAYLOAD: { text: 'Illegal command parameter', hint: 'Check the value against the contract.' },
+  INVALID_PARAM: { text: 'Illegal query parameter', hint: 'points accepts 24 or 96 only; date must be YYYY-MM-DD.' },
+  DEVICE_OFFLINE: { text: 'Device is off', hint: 'Power on first (setPower on), then switch mode.' },
+  SOC_LIMIT: { text: 'SOC limit reached', hint: 'Battery full or empty, cannot charge or discharge further.' },
+  INTERNAL: { text: 'Backend error', hint: 'Snapshot missing or unparsable, check PI_SNAPSHOT_DIR.' },
+  TIMEOUT: { text: 'Request timeout', hint: 'The backend may be down, or the phone and computer are on different Wi-Fi networks.' },
+  NETWORK: { text: 'Cannot reach the backend', hint: 'Check that API_BASE_URL is the computer LAN IP and that port 1881 is open.' },
+  HTTP_ERROR: { text: 'HTTP request failed', hint: 'Check the backend log for the status code.' },
+  UNKNOWN: { text: 'Unknown error', hint: '' },
 };
 
 export function describeError(error) {
@@ -67,8 +67,8 @@ export async function request(path, { method = 'GET', query, body } = {}) {
     });
     raw = await res.text();
   } catch (e) {
-    if (e && e.name === 'AbortError') throw new ApiError('TIMEOUT', `请求超时（${REQUEST_TIMEOUT}ms）`, 0);
-    throw new ApiError('NETWORK', (e && e.message) || '网络不可达', 0);
+    if (e && e.name === 'AbortError') throw new ApiError('TIMEOUT', `Request timed out (${REQUEST_TIMEOUT}ms)`, 0);
+    throw new ApiError('NETWORK', (e && e.message) || 'Network unreachable', 0);
   } finally {
     clearTimeout(timer);
   }
@@ -77,7 +77,7 @@ export async function request(path, { method = 'GET', query, body } = {}) {
   try {
     json = raw ? JSON.parse(raw) : null;
   } catch (e) {
-    throw new ApiError('HTTP_ERROR', `响应不是合法 JSON（HTTP ${res.status}）`, res.status);
+    throw new ApiError('HTTP_ERROR', `Response is not valid JSON (HTTP ${res.status})`, res.status);
   }
 
   if (!res.ok || (json && json.success === false)) {

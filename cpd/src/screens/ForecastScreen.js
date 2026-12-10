@@ -14,9 +14,9 @@ import { num } from '../utils/format';
 const { colors, spacing, fontSize } = appConfig;
 
 const HORIZONS = [
-  { key: 'multi', label: '多日 4 天' },
-  { key: 'ten', label: '旬度 10 天' },
-  { key: 'month', label: '月度 31 天' },
+  { key: 'multi', label: 'Next 4 days' },
+  { key: 'ten', label: '10-day' },
+  { key: 'month', label: '31-day' },
 ];
 
 const timeLabels = (n) => {
@@ -60,7 +60,7 @@ export default function ForecastScreen() {
     return active.error ? (
       <ErrorState error={active.error} onRetry={active.reload} />
     ) : (
-      <Loading text="正在读取预测结果…" />
+      <Loading text="Loading the forecast…" />
     );
   }
 
@@ -70,12 +70,12 @@ export default function ForecastScreen() {
   return (
     <Screen onRefresh={active.refresh} refreshing={active.refreshing}>
       <PageHeader
-        title="电价预测"
-        subtitle={`运行日期 ${runDate} · ${active.data.pointSize} 点/天 · ${active.data.unit || '元/MWh'}`}
+        title="Price forecast"
+        subtitle={`Run ${runDate} · ${active.data.pointSize} pts/day · ${active.data.unit || 'CNY/MWh'}`}
       />
 
       {active.error ? (
-        <Banner tone="warn" title="刷新失败，显示的是上一次数据">
+        <Banner tone="warn" title="Refresh failed, showing the previous data">
           {active.error.message}
         </Banner>
       ) : null}
@@ -93,17 +93,17 @@ export default function ForecastScreen() {
 
       {day ? (
         <Card
-          title={`${day.target_date} 预测曲线`}
-          subtitle={`早 ${num(day.early_avg != null ? day.early_avg : day.early, 0)} · 午 ${num(
+          title={`${day.target_date} Forecast curve`}
+          subtitle={`Early ${num(day.early_avg != null ? day.early_avg : day.early, 0)} · noon ${num(
             day.noon_avg != null ? day.noon_avg : day.noon,
             0,
-          )} · 晚 ${num(day.evening_avg != null ? day.evening_avg : day.evening, 0)} 元/MWh`}
+          )} · evening ${num(day.evening_avg != null ? day.evening_avg : day.evening, 0)} CNY/MWh`}
         >
           <LineChart
             series={[
               {
                 key: 'fc',
-                label: '预测电价',
+                label: 'Forecast price',
                 color: colors.primary,
                 data: (daySeries && daySeries.values) || [],
               },
@@ -111,14 +111,14 @@ export default function ForecastScreen() {
             labels={timeLabels(active.data.pointSize)}
             height={200}
             digits={1}
-            yUnit="元/MWh"
+            yUnit="CNY/MWh"
           />
           <KpiRow>
-            <Kpi label="均值" value={num(day.arith_mean, 1)} unit="元/MWh" />
+            <Kpi label="Average" value={num(day.arith_mean, 1)} unit="CNY/MWh" />
             <Kpi
-              label="极端值"
+              label="Band"
               value={`${num(day.min_price, 0)}~${num(day.max_price, 0)}`}
-              unit="元/MWh"
+              unit="CNY/MWh"
               color={colors.accent}
             />
           </KpiRow>
@@ -126,15 +126,15 @@ export default function ForecastScreen() {
       ) : null}
 
       {days.length ? (
-        <Card title="逐日汇总" subtitle={`共 ${days.length} 天 · 点击上方日期切换曲线`}>
+        <Card title="Daily summary" subtitle={`${days.length} days · tap a date above to switch the curve`}>
           {days.map((d, i) => (
             <Row
               key={d.target_date || i}
-              label={`${d.target_date}${i === safeIdx ? ' ·当前' : ''}`}
-              value={`早 ${num(d.early_avg != null ? d.early_avg : d.early, 0)} / 晚 ${num(
+              label={`${d.target_date}${i === safeIdx ? ' · current' : ''}`}
+              value={`Early ${num(d.early_avg != null ? d.early_avg : d.early, 0)} / evening ${num(
                 d.evening_avg != null ? d.evening_avg : d.evening,
                 0,
-              )} · 均 ${num(d.arith_mean, 0)}`}
+              )} · avg ${num(d.arith_mean, 0)}`}
               valueColor={i === safeIdx ? colors.primary : colors.text}
             />
           ))}
@@ -143,14 +143,14 @@ export default function ForecastScreen() {
 
       {ranking.length ? (
         <Card
-          title="相似日匹配"
-          subtitle={`运行日期 ${similar.data.runDate} · 按综合相似度排序`}
+          title="Similar days"
+          subtitle={`Run ${similar.data.runDate} · sorted by overall similarity`}
         >
           {ranking.slice(0, 10).map((r) => (
             <Row
               key={`${r.run_date}-${r.rank}`}
               label={`No.${r.rank} ${r.date}`}
-              value={`综合 ${num(r.total_rate * 100, 1)}% · 负荷 ${num(r.load_rate * 100, 0)}% / 新能源 ${num(
+              value={`Overall ${num(r.total_rate * 100, 1)}% · load ${num(r.load_rate * 100, 0)}% / renewables ${num(
                 r.renew_rate * 100,
                 0,
               )}%`}
@@ -161,8 +161,8 @@ export default function ForecastScreen() {
       ) : null}
 
       <Text style={styles.note}>
-        预测结果来自离线 Python 模型（LightGBM / 相似日 / 旬度与月度分解）的落库结果，App 只做读取与展示，
-        不在端上重算，保证与报告口径一致。
+        Forecasts come from offline Python models (LightGBM / similar days / ten-day and monthly decomposition) stored in the database; the app only reads and displays them,
+        never recomputing on the device, so numbers match the report.
       </Text>
     </Screen>
   );

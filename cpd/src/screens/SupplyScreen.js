@@ -1,4 +1,4 @@
-// 供需页 —— 供需平衡曲线 + 出清空间 + 断面阻塞 + 气象 + 用电负荷
+// Supply page: load and renewables, clearing space, congestion ranking, weather, load deviation.
 import React, { useMemo, useState } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { fetchCongestion, fetchLoad, fetchSupply, fetchWeather } from '../api/data';
@@ -10,34 +10,35 @@ import DateField from '../components/DateField';
 import { Card, Row, Kpi, KpiRow } from '../components/Card';
 import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
 import { appConfig, seriesColors } from '../theme';
+import { sectionName, cityName, regionName, industryName, dataTypeName } from '../utils/enums';
 import { num } from '../utils/format';
 
 const { colors, spacing, fontSize } = appConfig;
 
 const DATA_TYPE = [
-  { key: '日前', label: '日前' },
-  { key: '实时', label: '实时' },
+  { key: 'Day-ahead', label: 'Day-ahead' },
+  { key: 'Real-time', label: 'Real-time' },
 ];
 
 const ELEMENTS = [
-  { key: 'temperature', label: '气温' },
-  { key: 'windSpeed', label: '风速' },
-  { key: 'irradiance', label: '辐照' },
-  { key: 'humidity', label: '湿度' },
-  { key: 'precipitationProb', label: '降水概率' },
+  { key: 'temperature', label: 'Air temp' },
+  { key: 'windSpeed', label: 'Wind speed' },
+  { key: 'irradiance', label: 'Irradiance' },
+  { key: 'humidity', label: 'Humidity' },
+  { key: 'precipitationProb', label: 'Rain prob.' },
 ];
 
 const SERIES_META = {
-  load: { label: '统调负荷', color: seriesColors.load },
-  wind: { label: '风电', color: seriesColors.wind },
-  solar: { label: '光伏', color: seriesColors.solar },
-  hydro: { label: '水电', color: seriesColors.hydro },
-  nonMarketFire: { label: '非市场化火电', color: seriesColors.nonMarketFire },
+  load: { label: 'Load', color: seriesColors.load },
+  wind: { label: 'Wind', color: seriesColors.wind },
+  solar: { label: 'Solar', color: seriesColors.solar },
+  hydro: { label: 'Hydro', color: seriesColors.hydro },
+  nonMarketFire: { label: 'Non-market thermal', color: seriesColors.nonMarketFire },
 };
 
 export default function SupplyScreen() {
   const { date, setDate, availableDates } = useApp();
-  const [dataType, setDataType] = useState('日前');
+  const [dataType, setDataType] = useState('Day-ahead');
   const [element, setElement] = useState('temperature');
 
   const supply = useApi(() => fetchSupply(date, dataType, 96), [date, dataType]);
@@ -65,7 +66,7 @@ export default function SupplyScreen() {
   const spaceSeries = useMemo(
     () =>
       Array.isArray(series.clearingSpace)
-        ? [{ key: 'space', label: '出清空间', color: seriesColors.bidSpace, data: series.clearingSpace }]
+        ? [{ key: 'space', label: 'Clearing space', color: seriesColors.bidSpace, data: series.clearingSpace }]
         : [],
     [series],
   );
@@ -82,44 +83,44 @@ export default function SupplyScreen() {
     return supply.error ? (
       <ErrorState error={supply.error} onRetry={supply.reload} />
     ) : (
-      <Loading text="正在读取供需平衡…" />
+      <Loading text="Loading supply and demand…" />
     );
   }
 
   return (
     <Screen onRefresh={supply.refresh} refreshing={supply.refreshing}>
       <PageHeader
-        title="供需平衡"
-        subtitle={`${date} · ${supply.data.dataType} · ${supply.data.points} 点 · ${supply.data.unit}`}
+        title="Supply and demand"
+        subtitle={`${date} · ${dataTypeName(supply.data.dataType)} · ${supply.data.points} pts · ${supply.data.unit}`}
         right={<DateField value={date} onChange={setDate} availableDates={availableDates} />}
       />
 
       {supply.error ? (
-        <Banner tone="warn" title="刷新失败，显示的是上一次数据">
+        <Banner tone="warn" title="Refresh failed, showing the previous data">
           {supply.error.message}
         </Banner>
       ) : null}
 
       <Segmented options={DATA_TYPE} value={dataType} onChange={setDataType} />
 
-      <Card title="负荷与新能源出力" subtitle="单位 MW · 96 点">
-        <LineChart series={mainSeries} labels={times} height={210} digits={0} yUnit="MW" />
-        <Row label="统调负荷峰值" value={`${num(stats && stats.load_peak, 0)} MW`} valueColor={colors.bad} />
-        <Row label="统调负荷谷值" value={`${num(stats && stats.load_valley, 0)} MW`} valueColor={colors.good} />
-        <Row label="日均负荷" value={`${num(stats && stats.load_avg, 0)} MW`} />
-        <Row label="负荷率" value={`${num((stats && stats.load_rate) * 100, 1)} %`} />
-        <Row label="新能源占比" value={`${num(stats && stats.renew_share, 1)} %`} valueColor={colors.good} />
+      <Card title="Load and renewable output" subtitle="Unit MW · 96 pts">
+        <LineChart series={mainSeries} labels={times} height={210} digits={0} zeroBased yUnit="MW" />
+        <Row label="Peak load" value={`${num(stats && stats.load_peak, 0)} MW`} valueColor={colors.bad} />
+        <Row label="Min load" value={`${num(stats && stats.load_valley, 0)} MW`} valueColor={colors.good} />
+        <Row label="Average load" value={`${num(stats && stats.load_avg, 0)} MW`} />
+        <Row label="Load factor" value={`${num((stats && stats.load_rate) * 100, 1)} %`} />
+        <Row label="Renewable share" value={`${num(stats && stats.renew_share, 1)} %`} valueColor={colors.good} />
       </Card>
 
-      <Card title="出清空间" subtitle="负荷 − 非市场化机组出力 − 新能源，即市场化机组可竞争空间">
-        <LineChart series={spaceSeries} labels={times} height={160} digits={0} yUnit="MW" />
-        <Row label="日均出清空间" value={`${num(stats && stats.space_avg, 0)} MW`} />
+      <Card title="Clearing space" subtitle="Load − non-market output − renewables: the space market units can compete for">
+        <LineChart series={spaceSeries} labels={times} height={160} digits={0} zeroBased yUnit="MW" />
+        <Row label="Average clearing space" value={`${num(stats && stats.space_avg, 0)} MW`} />
       </Card>
 
       {congestion.data ? (
         <Card
-          title="断面阻塞"
-          subtitle={`${congestion.data.day.blocked_sections} 个断面受阻 · 受阻电量 ${num(
+          title="Congestion ranking"
+          subtitle={`${congestion.data.day.blocked_sections} sections blocked · blocked energy ${num(
             congestion.data.day.total_block_mwh,
             1,
           )} MWh`}
@@ -127,8 +128,8 @@ export default function SupplyScreen() {
           {congestion.data.sections.map((s) => (
             <Row
               key={s.section}
-              label={s.section}
-              value={`${s.block_count} 点 · ${num(s.block_mwh, 1)} MWh`}
+              label={sectionName(s.section)}
+              value={`${s.block_count} pts · ${num(s.block_mwh, 1)} MWh`}
               valueColor={colors.warn}
             />
           ))}
@@ -136,7 +137,7 @@ export default function SupplyScreen() {
             series={[
               {
                 key: 'spread',
-                label: '断面价差',
+                label: 'Section spread',
                 color: colors.bad,
                 data: congestion.data.curve.map((p) => p.spread),
               },
@@ -145,38 +146,38 @@ export default function SupplyScreen() {
             height={140}
             digits={1}
             zeroBased
-            yUnit="元/MWh"
+            yUnit="CNY/MWh"
           />
         </Card>
       ) : null}
 
-      <Card title="气象" subtitle="10 个地市 · 日均值从高到低">
+      <Card title="Weather" subtitle="10 cities · daily mean, high to low">
         <Segmented options={ELEMENTS} value={element} onChange={setElement} />
         {weatherRows.map((c) => (
           <Row
             key={c.city}
-            label={`${c.region} · ${c.city}`}
-            value={`均 ${num(c.avg_value, 1)} · ${num(c.min_value, 1)}~${num(c.max_value, 1)}`}
+            label={`${regionName(c.region)} · ${cityName(c.city)}`}
+            value={`mean ${num(c.avg_value, 1)} · ${num(c.min_value, 1)}~${num(c.max_value, 1)}`}
           />
         ))}
-        {!weatherRows.length ? <Text style={styles.empty}>该日期没有气象数据</Text> : null}
+        {!weatherRows.length ? <Text style={styles.empty}>No weather data for this date</Text> : null}
       </Card>
 
       {loadDay ? (
         <Card
-          title="用电负荷预测偏差"
-          subtitle={`${loadDay.account_count} 个账户 · 偏差率 ${num(loadDay.deviation_rate, 2)}%`}
+          title="Load forecast deviation"
+          subtitle={`${loadDay.account_count} accounts · deviation ${num(loadDay.deviation_rate, 2)}%`}
         >
           <KpiRow>
-            <Kpi label="预测电量" value={num(loadDay.pred_mwh, 1)} unit="MWh" />
-            <Kpi label="实际电量" value={num(loadDay.act_mwh, 1)} unit="MWh" color={colors.accent} />
+            <Kpi label="Forecast MWh" value={num(loadDay.pred_mwh, 1)} unit="MWh" />
+            <Kpi label="Actual MWh" value={num(loadDay.act_mwh, 1)} unit="MWh" color={colors.accent} />
           </KpiRow>
-          <Row label="偏差电量" value={`${num(loadDay.deviation, 1)} MWh`} />
+          <Row label="Deviation" value={`${num(loadDay.deviation, 1)} MWh`} />
           {industries.map((i) => (
             <Row
               key={i.industry}
-              label={i.industry}
-              value={`${num(i.pred_mwh, 1)} / ${num(i.act_mwh, 1)} MWh · 偏差 ${num(i.deviation_rate, 2)}%`}
+              label={industryName(i.industry)}
+              value={`${num(i.pred_mwh, 1)} / ${num(i.act_mwh, 1)} MWh · dev ${num(i.deviation_rate, 2)}%`}
               valueColor={i.deviation_rate > 5 ? colors.bad : colors.text}
             />
           ))}

@@ -58,7 +58,7 @@ export default function useApi(fetcher, deps = [], options = {}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [run, skip]);
 
-  // 轮询：只在页面处于前台且当前 Tab 可见时进行
+  // 轮询：只在页面处于前units且当前 Tab 可见时进行
   useEffect(() => {
     if (!pollMs || skip || !focused) return undefined;
     const timer = setInterval(() => run('silent'), pollMs);

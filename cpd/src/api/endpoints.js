@@ -1,36 +1,36 @@
-// 接口层：与 docs/01-Data-Contract.md（V1.1）的 8 个接口一一对应
-// 页面只调用这里的函数，不自己拼 URL、不自己解析字段。
+// API layer: one function per endpoint in docs/01-Data-Contract.md (V1.1).
+// Screens call these functions only; they never build URLs or parse fields themselves.
 //
-// 注意：/api/summary 不在 8 接口清单里，前端不得依赖，因此这里没有对应函数。
+// /api/summary is not part of the contract, so there is no wrapper for it.
 
 import { get, post } from './client';
-import { USE_MOCK } from '../config';
+import { USE_MOCK, USE_DEVICE_MOCK } from '../config';
 import { mockApi } from './mockServer';
 import { clamp } from '../utils/format';
 
-// 1. GET /api/health —— 健康检测
+// 1. GET /api/health
 export function fetchHealth() {
   if (USE_MOCK) return mockApi.health();
   return get('/api/health');
 }
 
-// 2. GET /api/device/status —— 读取设备状态
+// 2. GET /api/device/status
 export function fetchDeviceStatus() {
-  if (USE_MOCK) return mockApi.deviceStatus();
+  if (USE_MOCK || USE_DEVICE_MOCK) return mockApi.deviceStatus();
   return get('/api/device/status');
 }
 
-// 3. GET /api/device/log?limit=1..50 —— 指令日志（时间倒序）
+// 3. GET /api/device/log?limit=1..50 - command log, newest first
 export function fetchCommandLog(limit = 20) {
   const n = clamp(Number(limit) || 20, 1, 50);
-  if (USE_MOCK) return mockApi.deviceLog(n);
+  if (USE_MOCK || USE_DEVICE_MOCK) return mockApi.deviceLog(n);
   return get('/api/device/log', { limit: n });
 }
 
-// 4. POST /api/device/command —— 全系统唯一写接口
-//    契约字段是 { command, value }；chargeInLowPrice 省略 value。
+// 4. POST /api/device/command - the only write endpoint
+//    Body is { command, value }; chargeInLowPrice omits value.
 export function sendCommand(command, value) {
-  if (USE_MOCK) return mockApi.command(command, value);
+  if (USE_MOCK || USE_DEVICE_MOCK) return mockApi.command(command, value);
   const body = command === 'chargeInLowPrice' ? { command } : { command, value };
   return post('/api/device/command', body);
 }
@@ -53,7 +53,7 @@ export function fetchSupplyOverview(date, points = 96) {
   return get('/api/supply/overview', { date, points });
 }
 
-// 8. GET /api/price/forecast?horizonDays=1..7 —— 电价预测（24 点/天）
+// 8. GET /api/price/forecast?horizonDays=1..7 —— 电价预测（24 pts/day）
 export function fetchForecast(horizonDays = 4) {
   const n = clamp(Number(horizonDays) || 4, 1, 7);
   if (USE_MOCK) return mockApi.forecast();

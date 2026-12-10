@@ -29,8 +29,8 @@ async function request(path, { method = 'GET', query, body, token } = {}) {
     });
     raw = await res.text();
   } catch (e) {
-    if (e && e.name === 'AbortError') throw new ApiError('TIMEOUT', `请求超时（${REQUEST_TIMEOUT}ms）`, 0);
-    throw new ApiError('NETWORK', (e && e.message) || '网络不可达', 0);
+    if (e && e.name === 'AbortError') throw new ApiError('TIMEOUT', `Request timed out (${REQUEST_TIMEOUT}ms)`, 0);
+    throw new ApiError('NETWORK', (e && e.message) || 'Network unreachable', 0);
   } finally {
     clearTimeout(timer);
   }
@@ -39,7 +39,7 @@ async function request(path, { method = 'GET', query, body, token } = {}) {
   try {
     json = raw ? JSON.parse(raw) : null;
   } catch (e) {
-    throw new ApiError('HTTP_ERROR', `响应不是合法 JSON（HTTP ${res.status}）`, res.status);
+    throw new ApiError('HTTP_ERROR', `Response is not valid JSON (HTTP ${res.status})`, res.status);
   }
   if (!res.ok || (json && json.success === false)) {
     const err = (json && json.error) || {};

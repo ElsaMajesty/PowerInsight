@@ -21,19 +21,19 @@ import { formatStamp, num } from '../utils/format';
 const { colors, radius, spacing, fontSize } = appConfig;
 
 const MODES = [
-  { key: 'auto', label: '自动', color: colors.primary, hint: '按阈值自动充放' },
-  { key: 'charge', label: '充电', color: colors.good, hint: '持续吸电' },
-  { key: 'discharge', label: '放电', color: colors.accent, hint: '持续放量' },
-  { key: 'idle', label: '待机', color: colors.muted, hint: '功率归零' },
+  { key: 'auto', label: 'Auto', color: colors.primary, hint: 'Auto charge/discharge by threshold' },
+  { key: 'charge', label: 'Charge', color: colors.good, hint: 'absorbing' },
+  { key: 'discharge', label: 'Discharge', color: colors.accent, hint: 'discharging' },
+  { key: 'idle', label: 'Idle', color: colors.muted, hint: 'power zero' },
 ];
 
-const MODE_TEXT = { auto: '自动', charge: '充电', discharge: '放电', idle: '待机' };
+const MODE_TEXT = { auto: 'Auto', charge: 'Charge', discharge: 'Discharge', idle: 'Idle' };
 
 const ACTION_TEXT = {
-  setPower: '开关机',
-  setMode: '切换模式',
-  setThresholds: '修改阈值',
-  chargeInLowPrice: '一键低价充电',
+  setPower: 'Power',
+  setMode: 'Switch mode',
+  setThresholds: 'Update thresholds',
+  chargeInLowPrice: 'Charge on low price',
 };
 
 function ActionBtn({ label, onPress, active, tone = colors.primary, disabled }) {
@@ -62,7 +62,7 @@ export default function DeviceScreen({ onClose }) {
 
   const submitPwd = async () => {
     if (!oldPwd || newPwd.length < 8) {
-      setPwdMsg('新密码至少 8 位');
+      setPwdMsg('New password needs at least 8 characters');
       return;
     }
     setPwdBusy(true);
@@ -71,7 +71,7 @@ export default function DeviceScreen({ onClose }) {
       await changePassword(oldPwd, newPwd);
       setOldPwd('');
       setNewPwd('');
-      setPwdMsg('密码已更新，其他设备已失效');
+      setPwdMsg('Password updated, other sessions invalidated');
     } catch (e) {
       setPwdMsg(describeError(e).text);
     } finally {
@@ -102,7 +102,7 @@ export default function DeviceScreen({ onClose }) {
     sendCommand(command, value)
       .then((res) => {
         if (res && res.device) status.setData(res);
-        setFeedback({ ok: true, text: res.message || `${command} 已执行` });
+        setFeedback({ ok: true, text: res.message || `${command} applied` });
         return logs.reload();
       })
       .catch((error) => setFeedback({ ok: false, error }))
@@ -113,29 +113,29 @@ export default function DeviceScreen({ onClose }) {
     return status.error ? (
       <ErrorState error={status.error} onRetry={status.reload} />
     ) : (
-      <Loading text="正在读取设备状态…" />
+      <Loading text="Loading device state…" />
     );
   }
 
   const power = Number(device.currentPowerKw) || 0;
-  const powerText = power < 0 ? `充电 ${Math.abs(power).toFixed(1)} kW` : power > 0 ? `放电 ${power.toFixed(1)} kW` : '待机 0 kW';
+  const powerText = power < 0 ? `charge ${Math.abs(power).toFixed(1)} kW` : power > 0 ? `discharge ${power.toFixed(1)} kW` : 'idle 0 kW';
   const powerColor = power < 0 ? colors.good : power > 0 ? colors.accent : colors.muted;
   const modeMeta = MODES.find((m) => m.key === device.mode) || MODES[3];
 
   return (
     <Screen onRefresh={status.refresh} refreshing={status.refreshing}>
       <PageHeader
-        title="储能设备"
-        subtitle={`${device.deviceId} · 软件模拟单元 · 状态每 10 秒演进`}
+        title="Storage device"
+        subtitle={`${device.deviceId} · software-simulated unit · state evolves every 10 s`}
         right={
           <View style={styles.headRight}>
             {onClose ? (
               <Text onPress={onClose} style={styles.logout}>
-                返回
+                Back
               </Text>
             ) : null}
             <Text onPress={signOut} style={styles.logout}>
-              退出登录
+              Sign out
             </Text>
           </View>
         }
@@ -143,8 +143,8 @@ export default function DeviceScreen({ onClose }) {
       <HealthBanner />
 
       {status.error ? (
-        <Banner tone="warn" title="状态刷新失败">
-          {describeError(status.error).text}，界面显示的是上一次状态。
+        <Banner tone="warn" title="State refresh failed">
+          {describeError(status.error).text}，the screen shows the previous state.
         </Banner>
       ) : null}
 
@@ -152,39 +152,39 @@ export default function DeviceScreen({ onClose }) {
         <View style={styles.statusTop}>
           <SocRing value={device.soc} />
           <View style={{ flex: 1, marginLeft: spacing.lg }}>
-            <Row label="电源" value={device.powerEnabled ? '已开机' : '已关机'} valueColor={device.powerEnabled ? colors.good : colors.bad} />
-            <Row label="运行模式" value={MODE_TEXT[device.mode] || device.mode} valueColor={modeMeta.color} />
-            <Row label="当前功率" value={powerText} valueColor={powerColor} />
-            <Row label="电网电价" value={`${num(device.gridPrice, 1)} 元/MWh`} />
+            <Row label="Source" value={device.powerEnabled ? 'On' : 'Off'} valueColor={device.powerEnabled ? colors.good : colors.bad} />
+            <Row label="Mode" value={MODE_TEXT[device.mode] || device.mode} valueColor={modeMeta.color} />
+            <Row label="Current power" value={powerText} valueColor={powerColor} />
+            <Row label="Grid price" value={`${num(device.gridPrice, 1)} CNY/MWh`} />
           </View>
         </View>
 
         <View style={styles.rule} />
-        <Row label="容量 / 额定功率" value={`${num(device.capacityKwh, 1)} kWh / ${num(device.ratedPowerKw, 1)} kW`} />
-        <Row label="充电阈值" value={`≤ ${num(device.thresholds.chargeBelowPrice, 0)} 元/MWh`} />
-        <Row label="放电阈值" value={`≥ ${num(device.thresholds.dischargeAbovePrice, 0)} 元/MWh`} />
-        {device.lowPriceCharge ? <Row label="低价充电标记" value="生效中" valueColor={colors.good} /> : null}
-        <Text style={styles.updated}>状态更新于 {formatStamp(device.updatedAt)}</Text>
+        <Row label="Capacity / rated power" value={`${num(device.capacityKwh, 1)} kWh / ${num(device.ratedPowerKw, 1)} kW`} />
+        <Row label="Charge threshold" value={`≤ ${num(device.thresholds.chargeBelowPrice, 0)} CNY/MWh`} />
+        <Row label="Discharge threshold" value={`≥ ${num(device.thresholds.dischargeAbovePrice, 0)} CNY/MWh`} />
+        {device.lowPriceCharge ? <Row label="Low-price charge" value="active" valueColor={colors.good} /> : null}
+        <Text style={styles.updated}>Updated at {formatStamp(device.updatedAt)}</Text>
       </Card>
 
       {feedback ? (
         feedback.ok ? (
-          <Banner tone="info" title="指令已生效">
+          <Banner tone="info" title="Command applied">
             {feedback.text}
           </Banner>
         ) : (
-          <Banner tone="bad" title={`指令被拒绝 · ${feedback.error.code || 'ERROR'}`}>
+          <Banner tone="bad" title={`Command rejected · ${feedback.error.code || 'ERROR'}`}>
             {describeError(feedback.error).text}
             {describeError(feedback.error).detail ? ` · ${describeError(feedback.error).detail}` : ''}
           </Banner>
         )
       ) : null}
 
-      <Text style={styles.section}>1 · 开关机</Text>
+      <Text style={styles.section}>1 · Power</Text>
       <View style={styles.row}>
-        <ActionBtn label="开机" active={device.powerEnabled} disabled={busy} onPress={() => apply('setPower', 'on')} />
+        <ActionBtn label="On" active={device.powerEnabled} disabled={busy} onPress={() => apply('setPower', 'on')} />
         <ActionBtn
-          label="关机"
+          label="Off"
           active={!device.powerEnabled}
           tone={colors.bad}
           disabled={busy}
@@ -192,7 +192,7 @@ export default function DeviceScreen({ onClose }) {
         />
       </View>
 
-      <Text style={styles.section}>2 · 运行模式</Text>
+      <Text style={styles.section}>2 · Mode</Text>
       <View style={styles.row}>
         {MODES.map((m) => (
           <ActionBtn
@@ -205,12 +205,12 @@ export default function DeviceScreen({ onClose }) {
           />
         ))}
       </View>
-      {!device.powerEnabled ? <Text style={styles.tip}>设备关机时切换模式会返回 DEVICE_OFFLINE，先开机。</Text> : null}
+      {!device.powerEnabled ? <Text style={styles.tip}>While powered off, switching mode returns DEVICE_OFFLINE; power on first.</Text> : null}
 
-      <Text style={styles.section}>3 · 自动充放阈值</Text>
+      <Text style={styles.section}>3 · Auto thresholds</Text>
       <View style={styles.inputRow}>
         <View style={{ flex: 1, marginRight: spacing.sm }}>
-          <Text style={styles.inputLabel}>低于此价充电</Text>
+          <Text style={styles.inputLabel}>Charge below</Text>
           <TextInput
             value={low}
             onChangeText={setLow}
@@ -221,7 +221,7 @@ export default function DeviceScreen({ onClose }) {
           />
         </View>
         <View style={{ flex: 1 }}>
-          <Text style={styles.inputLabel}>高于此价放电</Text>
+          <Text style={styles.inputLabel}>Discharge above</Text>
           <TextInput
             value={high}
             onChangeText={setHigh}
@@ -233,7 +233,7 @@ export default function DeviceScreen({ onClose }) {
         </View>
       </View>
       <ActionBtn
-        label={busy ? '发送中…' : '保存阈值'}
+        label={busy ? 'Sending…' : 'Save thresholds'}
         disabled={busy}
         onPress={() =>
           apply('setThresholds', {
@@ -243,15 +243,15 @@ export default function DeviceScreen({ onClose }) {
         }
       />
 
-      <Text style={styles.section}>4 · 快捷操作</Text>
+      <Text style={styles.section}>4 · Quick actions</Text>
       <ActionBtn
-        label="一键低价充电"
+        label="Charge on low price"
         tone={colors.good}
         disabled={busy}
         onPress={() => apply('chargeInLowPrice')}
       />
 
-      <Text style={styles.section}>指令历史（最近 {logs.data ? logs.data.total : 0} 条）</Text>
+      <Text style={styles.section}>Command log (latest {logs.data ? logs.data.total : 0})</Text>
       {logs.data && logs.data.logs.length ? (
         logs.data.logs.map((log, idx) => (
           <View key={`${log.time}-${idx}`} style={styles.logItem}>
@@ -266,59 +266,59 @@ export default function DeviceScreen({ onClose }) {
           </View>
         ))
       ) : (
-        <Text style={styles.tip}>还没有指令记录，下发一条试试。</Text>
+        <Text style={styles.tip}>No commands yet, send one.</Text>
       )}
 
-      <Text style={styles.section}>账户与安全</Text>
+      <Text style={styles.section}>Account and security</Text>
       <Card>
-        <Row label="账号" value={user ? user.username : '—'} />
-        <Row label="显示名" value={(user && user.displayName) || '—'} />
+        <Row label="Username" value={user ? user.username : '—'} />
+        <Row label="Display name" value={(user && user.displayName) || '—'} />
         <Row
-          label="角色"
-          value={user && user.role === 'admin' ? '管理员' : '普通用户'}
+          label="Role"
+          value={user && user.role === 'admin' ? 'Admin' : 'Viewer'}
           valueColor={user && user.role === 'admin' ? colors.accent : colors.text}
         />
         <View style={styles.rule} />
-        <Text style={styles.inputLabel}>修改密码</Text>
+        <Text style={styles.inputLabel}>Change password</Text>
         <View style={styles.row}>
           <View style={{ flex: 1 }}>
-            <Text style={styles.inputLabel}>原密码</Text>
+            <Text style={styles.inputLabel}>Current password</Text>
             <TextInput
               value={oldPwd}
               onChangeText={setOldPwd}
               secureTextEntry
-              placeholder="原密码"
+              placeholder="Current password"
               placeholderTextColor={colors.muted}
               style={styles.input}
             />
           </View>
           <View style={{ flex: 1, marginLeft: spacing.sm }}>
-            <Text style={styles.inputLabel}>新密码（≥8 位）</Text>
+            <Text style={styles.inputLabel}>New password (min 8)</Text>
             <TextInput
               value={newPwd}
               onChangeText={setNewPwd}
               secureTextEntry
-              placeholder="新密码"
+              placeholder="New password"
               placeholderTextColor={colors.muted}
               style={styles.input}
             />
           </View>
         </View>
         <ActionBtn
-          label={pwdBusy ? '提交中…' : '更新密码'}
+          label={pwdBusy ? 'Submitting…' : 'Update password'}
           disabled={pwdBusy}
           onPress={submitPwd}
         />
         {pwdMsg ? (
-          <Text style={[styles.tip, { color: pwdMsg.includes('已更新') ? colors.good : colors.bad }]}>
+          <Text style={[styles.tip, { color: pwdMsg.includes('updated') ? colors.good : colors.bad }]}>
             {pwdMsg}
           </Text>
         ) : null}
       </Card>
 
       <Text style={styles.foot}>
-        全部控制走 POST /api/device/command，请求体 {`{ command, value }`}；
-        成功后后端返回完整 device 对象，页面直接用它刷新，不等下一次轮询。
+        Every control goes through POST /api/device/command, body {`{ command, value }`}；
+        The backend returns the full device object, so the screen refreshes from it without waiting for the next poll.
       </Text>
     </Screen>
   );

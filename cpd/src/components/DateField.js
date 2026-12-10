@@ -10,7 +10,7 @@ import { appConfig } from '../theme';
 import { parseDateString, toDateString } from '../utils/format';
 
 const { colors, radius, spacing, fontSize } = appConfig;
-const WEEK = ['一', '二', '三', '四', '五', '六', '日'];
+const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 function monthMatrix(year, month) {
   // month: 0-11，返回 6*7 的日期格子（周一为第一列）
@@ -24,7 +24,7 @@ function monthMatrix(year, month) {
   return cells;
 }
 
-export default function DateField({ value, onChange, availableDates = [], label = '数据日期' }) {
+export default function DateField({ value, onChange, availableDates = [], label = 'Date' }) {
   const base = parseDateString(value) || new Date();
   const [open, setOpen] = useState(false);
   const [cursor, setCursor] = useState({ year: base.getFullYear(), month: base.getMonth() });
@@ -70,7 +70,7 @@ export default function DateField({ value, onChange, availableDates = [], label 
                 <Ionicons name="chevron-back" size={20} color={colors.text} />
               </TouchableOpacity>
               <Text style={styles.headTitle}>
-                {cursor.year} 年 {cursor.month + 1} 月
+                {cursor.year} / {String(cursor.month + 1).padStart(2, '0')}
               </Text>
               <TouchableOpacity onPress={() => shiftMonth(1)} hitSlop={10}>
                 <Ionicons name="chevron-forward" size={20} color={colors.text} />
@@ -114,7 +114,7 @@ export default function DateField({ value, onChange, availableDates = [], label 
             </View>
 
             <Text style={styles.footNote}>
-              带圆点的是后端有快照的日期，其余日期会返回 NO_DATA
+              Dotted days have a snapshot in the backend; other days return NO_DATA
             </Text>
           </Pressable>
         </Pressable>

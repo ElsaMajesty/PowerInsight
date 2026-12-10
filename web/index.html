@@ -11,10 +11,43 @@
 <body>
 <!-- Sign in -->
 <section id="authScreen" class="auth">
+  <div class="orb orb-a"></div>
+  <div class="orb orb-b"></div>
+  <div class="orb orb-c"></div>
+  <div class="auth-grid"></div>
+
+  <div class="auth-shell">
+    <aside class="auth-hero">
+      <span class="hero-badge"><i class="dot"></i> Live · Shaanxi power market</span>
+      <h2 class="hero-title">Read the market<br /><em>before the clock turns.</em></h2>
+      <p class="hero-lead">Node-level spot prices, supply and demand balance, congestion sections and a seven-day price forecast — all served from one local database.</p>
+
+      <div class="hero-chart">
+        <div class="hero-chart-head"><b>Day-ahead price · 96 points</b><span>CNY/MWh</span></div>
+        <svg viewBox="0 0 320 108" preserveAspectRatio="none" role="img" aria-label="Intraday price curve">
+          <defs>
+            <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4f8dff" stop-opacity=".28" />
+              <stop offset="100%" stop-color="#4f8dff" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path class="area" fill="url(#sparkFill)" d="M0,44 L10,38 L20,41 L30,33 L40,36 L50,30 L60,34 L70,28 L80,31 L90,26 L100,30 L110,73 L120,82 L130,78 L140,86 L150,80 L160,84 L170,79 L180,37 L190,28 L200,24 L210,20 L220,26 L230,23 L240,29 L250,26 L260,32 L270,30 L280,36 L290,33 L300,38 L310,35 L320,40 L320,108 L0,108 Z" />
+          <path class="spark" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M0,44 L10,38 L20,41 L30,33 L40,36 L50,30 L60,34 L70,28 L80,31 L90,26 L100,30 L110,73 L120,82 L130,78 L140,86 L150,80 L160,84 L170,79 L180,37 L190,28 L200,24 L210,20 L220,26 L230,23 L240,29 L250,26 L260,32 L270,30 L280,36 L290,33 L300,38 L310,35 L320,40" />
+          <circle class="marker" cx="210" cy="20" r="3.6" fill="#fff" stroke="#2563eb" stroke-width="2" />
+        </svg>
+      </div>
+
+      <div class="hero-stats">
+        <div class="hero-stat"><b>37</b><span>grid nodes</span></div>
+        <div class="hero-stat"><b>2,557</b><span>days of data</span></div>
+        <div class="hero-stat"><b>24</b><span>API endpoints</span></div>
+      </div>
+    </aside>
+
   <div class="auth-card">
     <div class="auth-logo">⚡</div>
-    <h1>PowerInsight</h1>
-    <p class="auth-sub">Shaanxi Power Market · Monitoring &amp; Price Forecast</p>
+    <h1>Welcome back</h1>
+    <p class="auth-sub">Sign in to PowerInsight · Shaanxi power market monitor</p>
 
     <div class="auth-tabs" role="tablist">
       <button class="auth-tab is-on" data-mode="login" role="tab">Sign in</button>
@@ -39,6 +72,7 @@
     </form>
 
     <p class="auth-hint">Local database 2020-01-01 ~ 2026-12-31 · Data service <span id="hostHint"></span></p>
+  </div>
   </div>
 </section>
 

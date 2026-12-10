@@ -14,6 +14,7 @@ import DateField from '../components/DateField';
 import { Card, Row, Kpi, KpiRow } from '../components/Card';
 import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
 import { appConfig } from '../theme';
+import { nodeName, cityName, regionName, groupName } from '../utils/enums';
 import { num } from '../utils/format';
 
 const { colors, radius, spacing, fontSize } = appConfig;
@@ -25,22 +26,22 @@ const priceColor = (p) => {
 };
 
 const VIEW = [
-  { key: 'nodes', label: '节点电价' },
-  { key: 'cities', label: '地市机组' },
-  { key: 'groups', label: '集团机组' },
+  { key: 'nodes', label: 'Node price' },
+  { key: 'cities', label: 'Units by city' },
+  { key: 'groups', label: 'By group' },
 ];
 
 const FILTERS = [
-  { key: 'all', label: '全部' },
-  { key: 'congested', label: '阻塞' },
+  { key: 'all', label: 'All' },
+  { key: 'congested', label: 'Congested' },
   { key: '750', label: '750 kV' },
   { key: '330', label: '330 kV' },
   { key: '220', label: '220 kV' },
 ];
 
 const SORTS = [
-  { key: 'price', label: '按均价' },
-  { key: 'name', label: '按名称' },
+  { key: 'price', label: 'By price' },
+  { key: 'name', label: 'By name' },
 ];
 
 function timeLabels(n) {
@@ -52,7 +53,7 @@ function timeLabels(n) {
   });
 }
 
-// 经纬度散点图（无底图）
+// Lat/lon scatter plot without a basemap.
 function ScatterMap({ nodes, selectedName, onSelect }) {
   const [width, setWidth] = useState(0);
   const height = 210;
@@ -109,7 +110,7 @@ function ScatterMap({ nodes, selectedName, onSelect }) {
                 fontSize={10}
                 textAnchor={p.x > width - 80 ? 'end' : 'start'}
               >
-                {p.name}
+                {nodeName(p.name)}
               </SvgText>
             ))}
         </Svg>
@@ -165,21 +166,21 @@ export default function MapScreen({ onOpenDevice }) {
     return nodesApi.error ? (
       <ErrorState error={nodesApi.error} onRetry={nodesApi.reload} />
     ) : (
-      <Loading text="正在读取节点电价…" />
+      <Loading text="Loading node prices…" />
     );
   }
 
   const avgList = nodes.map((n) => n.avg_price);
   const header = (
     <PageHeader
-      title="机组与节点电价"
-      subtitle={`${date} · ${nodesApi.data.count} 个节点 · 单位 元/MWh`}
+      title="Node prices"
+      subtitle={`${date} · ${nodesApi.data.count} nodes · 81 units · CNY/MWh`}
       right={
         <View style={styles.headRight}>
           {onOpenDevice ? (
             <Pressable onPress={onOpenDevice} style={styles.deviceBtn} hitSlop={6}>
               <Ionicons name="battery-charging-outline" size={15} color={colors.primary} />
-              <Text style={styles.deviceText}>设备</Text>
+              <Text style={styles.deviceText}>Device</Text>
             </Pressable>
           ) : null}
           <DateField value={date} onChange={setDate} availableDates={availableDates} />
@@ -193,23 +194,23 @@ export default function MapScreen({ onOpenDevice }) {
       {header}
 
       {nodesApi.error ? (
-        <Banner tone="warn" title="刷新失败，显示的是上一次数据">
+        <Banner tone="warn" title="Refresh failed, showing the previous data">
           {nodesApi.error.message}
         </Banner>
       ) : null}
 
       <Card>
         <KpiRow>
-          <Kpi label="统调机组" value={ov ? ov.totalUnits : '—'} unit="台" />
-          <Kpi label="装机容量" value={ov ? num(ov.totalCapacityMw, 0) : '—'} unit="MW" />
-          <Kpi label="开机占比" value={ov ? num(ov.openRatio, 1) : '—'} unit="%" color={colors.good} />
+          <Kpi label="Units" value={ov ? ov.totalUnits : '—'} unit="units" />
+          <Kpi label="Installed capacity" value={ov ? num(ov.totalCapacityMw, 0) : '—'} unit="MW" />
+          <Kpi label="Online ratio" value={ov ? num(ov.openRatio, 1) : '—'} unit="%" color={colors.good} />
         </KpiRow>
         <Row
-          label="节点均价区间"
-          value={avgList.length ? `${num(Math.min(...avgList), 1)} ~ ${num(Math.max(...avgList), 1)} 元/MWh` : '—'}
+          label="Average price range"
+          value={avgList.length ? `${num(Math.min(...avgList), 1)} ~ ${num(Math.max(...avgList), 1)} CNY/MWh` : '—'}
         />
         <Row
-          label="阻塞节点"
+          label="Congested nodes"
           value={`${nodes.filter((n) => n.congested).length} / ${nodes.length}`}
           valueColor={colors.warn}
         />
@@ -219,7 +220,7 @@ export default function MapScreen({ onOpenDevice }) {
 
       {view === 'nodes' ? (
         <>
-          <Card title="节点位置" subtitle="按真实经纬度归一化绘制，颜色=当日均价高低">
+          <Card title="Node map" subtitle="Normalised real lat/lon; colour = daily average price">
             <ScatterMap nodes={nodes} selectedName={selected ? selected.name : null} onSelect={setSelectedName} />
             <View style={styles.legend}>
               <LegendDot color={colors.good} text="< 280" />
@@ -230,8 +231,8 @@ export default function MapScreen({ onOpenDevice }) {
 
           {selected ? (
             <Card
-              title={`${selected.name} · ${selected.voltage} kV`}
-              subtitle={`${selected.region} ${selected.city}${selected.congested ? ' · 阻塞' : ''}`}
+              title={`${nodeName(selected.name)} · ${selected.voltage} kV`}
+              subtitle={`${regionName(selected.region)} ${cityName(selected.city)}${selected.congested ? ' · congested' : ''}`}
               right={
                 <Text style={[styles.bigPrice, { color: priceColor(selected.avg_price) }]}>
                   {num(selected.avg_price, 2)}
@@ -239,15 +240,15 @@ export default function MapScreen({ onOpenDevice }) {
               }
             >
               <LineChart
-                series={[{ key: 'curve', label: '日前电价', color: priceColor(selected.avg_price), data: curve }]}
+                series={[{ key: 'curve', label: 'Day-ahead', color: priceColor(selected.avg_price), data: curve }]}
                 labels={timeLabels(curve.length)}
                 height={165}
                 digits={1}
-                yUnit="元/MWh"
+                yUnit="CNY/MWh"
               />
-              <Row label="日均电价" value={`${num(selected.avg_price, 2)} 元/MWh`} />
-              <Row label="当日最高" value={`${num(selected.max_price, 2)} 元/MWh`} valueColor={colors.bad} />
-              <Row label="当日最低" value={`${num(selected.min_price, 2)} 元/MWh`} valueColor={colors.good} />
+              <Row label="Daily average" value={`${num(selected.avg_price, 2)} CNY/MWh`} />
+              <Row label="Daily high" value={`${num(selected.max_price, 2)} CNY/MWh`} valueColor={colors.bad} />
+              <Row label="Daily low" value={`${num(selected.min_price, 2)} CNY/MWh`} valueColor={colors.good} />
             </Card>
           ) : null}
 
@@ -264,11 +265,11 @@ export default function MapScreen({ onOpenDevice }) {
               >
                 <View style={{ flex: 1 }}>
                   <Text style={styles.itemName}>
-                    {n.name}
-                    {n.congested ? <Text style={styles.itemTag}> 阻塞</Text> : null}
+                    {nodeName(n.name)}
+                    {n.congested ? <Text style={styles.itemTag}> congested</Text> : null}
                   </Text>
                   <Text style={styles.itemSub}>
-                    {n.region} · {n.voltage} kV
+                    {regionName(n.region)} · {n.voltage} kV
                   </Text>
                 </View>
                 <Text style={[styles.itemPrice, { color: priceColor(n.avg_price) }]}>
@@ -276,34 +277,34 @@ export default function MapScreen({ onOpenDevice }) {
                 </Text>
               </TouchableOpacity>
             ))}
-            {!nodes.length ? <Text style={styles.empty}>该筛选条件下没有节点</Text> : null}
+            {!nodes.length ? <Text style={styles.empty}>No nodes under this filter</Text> : null}
           </View>
         </>
       ) : null}
 
       {view === 'cities' ? (
-        <Card title="地市机组开机情况" subtitle="按地市汇总的开机台数与开机率">
+        <Card title="Units by city" subtitle="Units and online ratio grouped by city">
           {cities.map((c) => (
             <Row
               key={c.city}
-              label={`${c.region} · ${c.city}`}
-              value={`${c.open_units}/${c.units} 台 · ${num(c.open_rate, 1)}%`}
+              label={`${regionName(c.region)} · ${cityName(c.city)}`}
+              value={`${c.open_units}/${c.units} units · ${num(c.open_rate, 1)}%`}
             />
           ))}
-          {!cities.length ? <Text style={styles.empty}>该日期没有地市数据</Text> : null}
+          {!cities.length ? <Text style={styles.empty}>No city data for this date</Text> : null}
         </Card>
       ) : null}
 
       {view === 'groups' ? (
-        <Card title="发电集团开机情况" subtitle="装机容量与开机容量对比">
+        <Card title="Units by group" subtitle="Installed vs online capacity">
           {groups.map((g) => (
             <Row
               key={g.grp}
-              label={g.grp}
+              label={groupName(g.grp)}
               value={`${num(g.open_capacity_mw, 0)} / ${num(g.capacity_mw, 0)} MW · ${num(g.open_rate, 1)}%`}
             />
           ))}
-          {!groups.length ? <Text style={styles.empty}>该日期没有集团数据</Text> : null}
+          {!groups.length ? <Text style={styles.empty}>No group data for this date</Text> : null}
         </Card>
       ) : null}
     </Screen>

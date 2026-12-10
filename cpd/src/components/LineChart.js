@@ -1,15 +1,14 @@
-// 折线图（自绘，基于 react-native-svg，不引第三方图表库）
+// Hand-drawn line chart on top of react-native-svg; no third-party chart library.
 //
-// 相比旧版的改动：
-//   1. 纵轴不再强制包含 0（旧版 min = Math.min(...ys, 0) 把电价压成一条平线）；
-//     需要从 0 起算的图（如装机容量）显式传 zeroBased。
-//   2. 有横向网格线 + 纵轴刻度 + 横轴时间标签。
-//   3. 支持置信带（upper / lower 一次画在同一坐标系里），不再叠三张独立图。
-//   4. 支持手指按住读数（vertical line + dot + 顶部数值）。
-//   5. 支持多序列（供需页可同时看负荷与风电）。
+// 1. The y axis is not forced through zero (that flattened prices into a straight line);
+//    pass zeroBased for series that really start at 0, such as installed capacity.
+// 2. Horizontal grid lines, y ticks and x labels.
+// 3. Confidence band support: upper and lower are drawn in one coordinate system.
+// 4. Press and hold to read a point (vertical line, dot, value in the header).
+// 5. Multiple series, so Supply can show load and wind together.
 
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { appConfig } from '../theme';
 import { clamp, num } from '../utils/format';
@@ -35,9 +34,12 @@ export default function LineChart({
   yUnit = '',
   digits = 0,
   showScrub = true,
-  emptyText = '暂无数据',
+  emptyText = 'No data',
 }) {
-  const [width, setWidth] = useState(0);
+  const win = useWindowDimensions();
+  const [measured, setMeasured] = useState(0);
+  // Fall back to the window width when onLayout has not fired yet (web first paint).
+  const width = measured || Math.max(240, win.width - 72);
   const [scrub, setScrub] = useState(null);
 
   const count = series.reduce((max, s) => Math.max(max, (s.data || []).length), 0);
@@ -50,20 +52,16 @@ export default function LineChart({
       (band.lower || []).forEach((v) => Number.isFinite(v) && values.push(v));
     }
     if (!values.length) return null;
-    let min = Math.min(...values);
-    let max = Math.max(...values);
-    if (zeroBased) min = Math.min(0, min);
-    if (max === min) {
-      const pad = Math.abs(max) * 0.1 || 1;
-      min -= pad;
-      max += pad;
-    } else {
-      const pad = (max - min) * 0.12;
-      min -= pad;
-      max += pad;
+    const rawMin = Math.min(...values);
+    const rawMax = Math.max(...values);
+    if (rawMax === rawMin) {
+      const pad = Math.abs(rawMax) * 0.1 || 1;
+      return { min: zeroBased ? Math.min(0, rawMin) : rawMin - pad, max: rawMax + pad };
     }
-    if (zeroBased && min < 0) min = Math.min(0, min);
-    return { min, max };
+    const pad = (rawMax - rawMin) * 0.12;
+    // A zero-based chart keeps its lower bound at 0 instead of padding below it.
+    const min = zeroBased ? Math.min(0, rawMin) : rawMin - pad;
+    return { min, max: rawMax + pad };
   }, [series, band, zeroBased]);
 
   const innerW = Math.max(0, width - PAD.left - PAD.right);
@@ -134,8 +132,8 @@ export default function LineChart({
   }
 
   return (
-    <View onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      {/* 顶行：默认图例，按住时变成读数 */}
+    <View onLayout={(e) => setMeasured(e.nativeEvent.layout.width)}>
+      {/* top row: legend by default, read-out while pressing */}
       <View style={styles.readoutRow}>
         {readout !== null ? (
           <>
@@ -166,8 +164,7 @@ export default function LineChart({
         onResponderRelease={() => setScrub(null)}
         onResponderTerminate={() => setScrub(null)}
       >
-        {width > 0 && (
-          <Svg width={width} height={height}>
+        <Svg width={width} height={height}>
             <Defs>
               <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor={single ? single.color : colors.primary} stopOpacity="0.28" />
@@ -175,7 +172,7 @@ export default function LineChart({
               </LinearGradient>
             </Defs>
 
-            {/* 网格 + 纵轴刻度 */}
+            {/* grid and y ticks */}
             {ticks.map((t) => {
               const y = yAt(t);
               return (
@@ -188,7 +185,7 @@ export default function LineChart({
               );
             })}
 
-            {/* 横轴标签 */}
+            {/* x labels */}
             {xTickIndexes.map((i) => (
               <SvgText
                 key={`x-${i}`}
@@ -202,10 +199,10 @@ export default function LineChart({
               </SvgText>
             ))}
 
-            {/* 置信带 */}
+            {/* confidence band */}
             {bandPath ? <Path d={bandPath} fill="rgba(76, 141, 255, 0.14)" stroke="none" /> : null}
 
-            {/* 面积 + 折线 */}
+            {/* area and line */}
             {single && areaPath ? <Path d={areaPath} fill={`url(#${gradId})`} stroke="none" /> : null}
             {series.map((s) => (
               <Path
@@ -219,7 +216,7 @@ export default function LineChart({
               />
             ))}
 
-            {/* 读数竖线与圆点 */}
+            {/* read-out line and dots */}
             {readout !== null ? (
               <G>
                 <Line
@@ -245,12 +242,11 @@ export default function LineChart({
               </G>
             ) : null}
           </Svg>
-        )}
       </View>
 
       <View style={styles.axisFoot}>
-        <Text style={styles.axisFootText}>{showScrub ? '按住图表可查看具体时点' : ''}</Text>
         <Text style={styles.axisFootText}>{yUnit}</Text>
+        <Text style={styles.axisFootText}>{showScrub ? 'press and hold' : ''}</Text>
       </View>
     </View>
   );
@@ -266,5 +262,5 @@ const styles = StyleSheet.create({
   legendDot: { width: 7, height: 7, borderRadius: 4, marginRight: 5 },
   legendText: { color: colors.muted, fontSize: fontSize.caption },
   axisFoot: { flexDirection: 'row', justifyContent: 'space-between', marginTop: 2 },
-  axisFootText: { color: colors.border, fontSize: 10 },
+  axisFootText: { color: colors.muted, fontSize: 10 },
 });

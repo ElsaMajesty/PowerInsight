@@ -1,38 +1,39 @@
-// 全局样式与配色（负责人：M4）
-// 所有页面只取这里的颜色、间距、圆角，不写魔法数字。
-
+// Global palette and spacing. Screens take every colour from here, no magic values.
 export const appConfig = {
   appName: 'PowerInsight',
   colors: {
-    bg: '#0B1220',
-    card: '#141C2F',
-    cardAlt: '#1A2440',
-    border: '#232D45',
-    primary: '#4C8DFF',
-    primarySoft: 'rgba(76, 141, 255, 0.16)',
-    accent: '#FFB703',
-    good: '#2A9D8F',
-    bad: '#D62828',
-    warn: '#E9A13B',
-    text: '#E9EDF5',
-    textDim: '#C3CBDA',
-    muted: '#8B97AD',
+    bg: '#F4F7FC',
+    bgTop: '#EEF4FF',
+    card: '#FFFFFF',
+    cardAlt: '#F3F6FB',
+    border: '#E2E8F2',
+    borderStrong: '#CFD8E8',
+    primary: '#2563EB',
+    primary2: '#4F8DFF',
+    primarySoft: 'rgba(37, 99, 235, 0.09)',
+    accent: '#F59E0B',
+    good: '#10A37F',
+    bad: '#E0453F',
+    warn: '#E08A15',
+    text: '#0F1B2E',
+    textDim: '#44506A',
+    muted: '#7C879C',
     onPrimary: '#FFFFFF',
+    shadow: '#183164',
   },
-  radius: 14,
-  radiusSm: 10,
+  radius: 18,
+  radiusSm: 12,
   spacing: { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 },
-  fontSize: { caption: 11, small: 12, body: 14, title: 16, h2: 20, h1: 24, hero: 32 },
+  fontSize: { caption: 11, small: 12, body: 14, title: 16, h2: 20, h1: 24, hero: 30 },
 };
 
-// 曲线配色：6 条序列固定取色，避免同一张图里撞色
 export const seriesColors = {
   load: appConfig.colors.primary,
-  wind: appConfig.colors.good,
-  solar: '#E8B04B',
-  hydro: '#4B9BE8',
-  nonMarketFire: appConfig.colors.bad,
-  bidSpace: '#9B7BE8',
+  wind: '#0EA5E9',
+  solar: '#F59E0B',
+  hydro: '#0D9488',
+  nonMarketFire: '#94A3B8',
+  bidSpace: '#8B5CF6',
 };
 
 export default appConfig;

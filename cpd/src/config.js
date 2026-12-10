@@ -1,23 +1,26 @@
-// 联调配置（唯一需要手改的地方）
+// Runtime config. This is the only file you normally edit for local testing.
 //
-// API_BASE_URL：后端 Node-RED 的地址。手机真机调试时填电脑的局域网 IPv4，
-//   例如 'http://192.168.1.12:1880'；安卓模拟器用 'http://10.0.2.2:1880'；
-//   iOS 模拟器可以直接用 'http://127.0.0.1:1880'。
-// USE_MOCK：true 走本地 mock（无后端也能演示全部交互），联调时改 false。
+// API_BASE_URL: auth and device endpoints. server/app.py (port 1881) implements
+//   /api/auth/*, so the same host serves both auth and read-only data.
+//   Phone on the same Wi-Fi: use the computer LAN IPv4. Android emulator: http://10.0.2.2:1881.
+// DATA_API_BASE_URL: read-only data service on the same server.
+// USE_MOCK: false -> hit the real local SQLite service, true -> pure offline demo data.
+// USE_DEVICE_MOCK: the storage device is a software simulation with no Python backend,
+//   so it always runs the on-device state machine.
 
-export const API_BASE_URL = 'http://192.168.1.12:1880';
+export const API_BASE_URL = 'http://10.179.44.13:1881';
 
-// 数据服务（server/app.py，读本地 SQLite）。默认端口 1881。
-// 手机真机填电脑局域网 IPv4；安卓模拟器 http://10.0.2.2:1881；iOS 模拟器 127.0.0.1。
-export const DATA_API_BASE_URL = 'http://192.168.1.12:1881';
+export const DATA_API_BASE_URL = 'http://10.179.44.13:1881';
 
-export const USE_MOCK = true;
+export const USE_MOCK = false;
 
-// 单次请求超时（毫秒）。局域网内后端响应通常在 5ms 以内，8 秒足够留出余量。
+export const USE_DEVICE_MOCK = true;
+
+// Request timeout in ms. Local responses are single-digit ms, 8 s leaves plenty of room.
 export const REQUEST_TIMEOUT = 8000;
 
-// mock 模式下的模拟网络延迟（毫秒）
+// Simulated network latency in mock mode (ms).
 export const MOCK_LATENCY = 260;
 
-// 快照日期只作为兜底：正常情况下 App 启动时会用 /api/health 返回的 snapshotDate 覆盖它。
+// Fallback snapshot date; /api/health overrides it on start-up.
 export const FALLBACK_SNAPSHOT_DATE = '2026-12-02';

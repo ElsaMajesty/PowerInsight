@@ -39,7 +39,7 @@ export function Screen({ children, onRefresh, refreshing = false }) {
   );
 }
 
-export function Loading({ text = '正在读取数据…' }) {
+export function Loading({ text = 'Loading data…' }) {
   return (
     <View style={styles.center}>
       <ActivityIndicator color={colors.primary} />
@@ -55,17 +55,17 @@ export function ErrorState({ error, onRetry }) {
       <Text style={styles.errTitle}>{info.text}</Text>
       {!!info.detail && <Text style={styles.errDetail}>{info.detail}</Text>}
       {!!info.hint && <Text style={styles.errHint}>{info.hint}</Text>}
-      <Text style={styles.errCode}>错误码 {info.code}</Text>
+      <Text style={styles.errCode}>Error code {info.code}</Text>
       {onRetry && (
         <TouchableOpacity style={styles.retry} onPress={onRetry}>
-          <Text style={styles.retryText}>重试</Text>
+          <Text style={styles.retryText}>Retry</Text>
         </TouchableOpacity>
       )}
     </View>
   );
 }
 
-export function EmptyState({ text = '暂无数据', hint }) {
+export function EmptyState({ text = 'No data', hint }) {
   return (
     <View style={styles.center}>
       <Text style={styles.centerText}>{text}</Text>

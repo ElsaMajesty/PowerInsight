@@ -56,3 +56,5 @@ cpd/ios/
 .env
 .env.*
 secrets.toml
+cpd/.expo/
+cpd/web-build/

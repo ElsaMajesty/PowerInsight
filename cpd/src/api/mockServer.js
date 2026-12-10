@@ -1,6 +1,6 @@
 // 本地 mock 服务（README 里的「无后端演示模式」）
 //
-// 与早期的静态 json 不同，这里是一台**有状态的模拟设备**：
+// 与早期的静态 json 不同，这里是一units**有状态的模拟设备**：
 // 开机 / 关机 / 切模式 / 改阈值 / 一键充电都会真的改变后续返回的 device，
 // 所以 USE_MOCK=true 时设备页的交互和真实后端表现一致，答辩现场断网也能演。
 
@@ -17,7 +17,7 @@ import { ApiError } from './client';
 const clone = (value) => JSON.parse(JSON.stringify(value));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// 演示用开关：界面或控制台都可以改，用来演示失败态
+// 演示用开关：界面或控制units都可以改，用来演示失败态
 export const mockOptions = {
   latency: MOCK_LATENCY,
   offline: false, // true = 所有请求抛 NETWORK，用来演示错误提示
@@ -29,7 +29,7 @@ let logs = clone(logMock.logs);
 
 async function reply(payload) {
   await sleep(mockOptions.latency);
-  if (mockOptions.offline) throw new ApiError('NETWORK', 'mock: 模拟断网', 0);
+  if (mockOptions.offline) throw new ApiError('NETWORK', 'mock: simulated network failure', 0);
   return clone(payload);
 }
 
@@ -37,7 +37,7 @@ function assertDate(date) {
   if (date && date !== healthMock.snapshotDate) {
     throw new ApiError(
       'NO_DATA',
-      `没有 ${date} 的快照，当前快照日期为 ${healthMock.snapshotDate}`,
+      `No snapshot for ${date}, current snapshot date is ${healthMock.snapshotDate}`,
       404,
     );
   }
@@ -72,12 +72,12 @@ function fail(payload) {
 function applyCommand(command, value) {
   if (mockOptions.failNext) {
     mockOptions.failNext = false;
-    throw fail({ code: 'INTERNAL', message: 'mock: 注入的一次性故障', status: 500 });
+    throw fail({ code: 'INTERNAL', message: 'mock: injected one-off failure', status: 500 });
   }
 
   switch (command) {
     case 'setPower': {
-      if (value !== 'on' && value !== 'off') throw fail({ code: 'INVALID_PAYLOAD', message: 'value 只能是 on / off' });
+      if (value !== 'on' && value !== 'off') throw fail({ code: 'INVALID_PAYLOAD', message: 'value must be on or off' });
       device.powerEnabled = value === 'on';
       if (!device.powerEnabled) {
         device.mode = 'idle';
@@ -91,10 +91,10 @@ function applyCommand(command, value) {
     }
     case 'setMode': {
       const allowed = ['auto', 'charge', 'discharge', 'idle'];
-      if (!allowed.includes(value)) throw fail({ code: 'INVALID_PAYLOAD', message: 'value 取值非法' });
-      if (!device.powerEnabled) throw fail({ code: 'DEVICE_OFFLINE', message: '设备已关机，先执行 setPower on' });
-      if (value === 'charge' && device.soc >= 100) throw fail({ code: 'SOC_LIMIT', message: 'SOC 已满，无法充电', status: 409 });
-      if (value === 'discharge' && device.soc <= 0) throw fail({ code: 'SOC_LIMIT', message: 'SOC 已空，无法放电', status: 409 });
+      if (!allowed.includes(value)) throw fail({ code: 'INVALID_PAYLOAD', message: 'illegal value' });
+      if (!device.powerEnabled) throw fail({ code: 'DEVICE_OFFLINE', message: 'Device is off, run setPower on first' });
+      if (value === 'charge' && device.soc >= 100) throw fail({ code: 'SOC_LIMIT', message: 'SOC full, cannot charge', status: 409 });
+      if (value === 'discharge' && device.soc <= 0) throw fail({ code: 'SOC_LIMIT', message: 'SOC empty, cannot discharge', status: 409 });
       device.mode = value;
       device.currentPowerKw = currentPowerFor(value);
       pushLog('setMode', value);
@@ -107,7 +107,7 @@ function applyCommand(command, value) {
         if (value.chargeBelowPrice !== undefined) device.thresholds.chargeBelowPrice = Number(value.chargeBelowPrice);
         if (value.dischargeAbovePrice !== undefined) device.thresholds.dischargeAbovePrice = Number(value.dischargeAbovePrice);
       } else {
-        throw fail({ code: 'INVALID_PAYLOAD', message: 'value 需为数字或对象' });
+        throw fail({ code: 'INVALID_PAYLOAD', message: 'value must be a number or an object' });
       }
       device.threshold = device.thresholds.chargeBelowPrice;
       if (device.mode === 'auto') device.currentPowerKw = currentPowerFor('auto');
@@ -115,7 +115,7 @@ function applyCommand(command, value) {
       break;
     }
     case 'chargeInLowPrice': {
-      if (device.soc >= 100) throw fail({ code: 'SOC_LIMIT', message: 'SOC 已满，无法充电', status: 409 });
+      if (device.soc >= 100) throw fail({ code: 'SOC_LIMIT', message: 'SOC full, cannot charge', status: 409 });
       device.powerEnabled = true;
       device.mode = 'charge';
       device.lowPriceCharge = true;
@@ -125,11 +125,11 @@ function applyCommand(command, value) {
       break;
     }
     default:
-      throw fail({ code: 'INVALID_COMMAND', message: `不支持的指令 ${command}` });
+      throw fail({ code: 'INVALID_COMMAND', message: `unsupported command ${command}` });
   }
 
   device.updatedAt = new Date().toISOString();
-  return { success: true, device, message: `${command} 已执行` };
+  return { success: true, device, message: `${command} applied` };
 }
 
 export const mockApi = {
@@ -138,7 +138,7 @@ export const mockApi = {
   deviceLog: (limit = 20) => reply({ success: true, total: logs.length, logs: logs.slice(0, limit) }),
   command: async (command, value) => {
     await sleep(mockOptions.latency);
-    if (mockOptions.offline) throw new ApiError('NETWORK', 'mock: 模拟断网', 0);
+    if (mockOptions.offline) throw new ApiError('NETWORK', 'mock: simulated network failure', 0);
     return clone(applyCommand(command, value));
   },
   mapNodes: (date) => {
