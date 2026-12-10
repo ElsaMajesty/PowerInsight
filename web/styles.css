@@ -371,3 +371,23 @@ input { font: inherit; }
 .boot-card code { background: #1a2440; padding: 1px 6px; border-radius: 4px; font-size: 13px; }
 .boot-card ol { padding-left: 22px; margin: 12px 0; }
 .boot-tip { margin-top: 14px; color: #ffb703; }
+
+/* ---- 新增：排行条 / 表格滚动 / 图例按钮 / 分段行 ---- */
+.seg-row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+.bars { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.bar-row { display: grid; grid-template-columns: 96px 1fr 84px; align-items: center; gap: 10px; font-size: 12px; }
+.bar-label { color: var(--dim, #c3cbda); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar-track { height: 8px; background: #1a2440; border-radius: 4px; overflow: hidden; }
+.bar-track i { display: block; height: 100%; border-radius: 4px; transition: width .3s ease; }
+.bar-val { color: #e9edf5; font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+.table-wrap { overflow: auto; margin-top: 6px; }
+.table-wrap::-webkit-scrollbar { width: 6px; height: 6px; }
+.table-wrap::-webkit-scrollbar-thumb { background: #26314d; border-radius: 3px; }
+.legend button { display: inline-flex; align-items: center; gap: 5px; background: none; border: 0;
+  color: #8b97ad; font-size: 11.5px; cursor: pointer; padding: 2px 0; }
+.legend button i { width: 8px; height: 8px; border-radius: 4px; display: inline-block; }
+.legend button.off { opacity: .38; text-decoration: line-through; }
+button.link { background: none; border: 0; color: #4c8dff; cursor: pointer; font-size: 12.5px; padding: 0; }
+button.link:hover { text-decoration: underline; }
+.hint { color: #8b97ad; font-size: 11.5px; margin: 6px 0 0; line-height: 1.7; }
+.map-legend .ring { border: 1.4px solid rgba(214,40,40,.75); background: none; }

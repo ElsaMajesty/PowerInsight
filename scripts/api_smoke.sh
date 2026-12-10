@@ -43,6 +43,9 @@ hit "/api/forecast/similar"
 hit "/api/month/supply"
 hit "/api/month/node?month=$MONTH"
 hit "/api/month/coal?month=$MONTH"
+hit "/api/node/heat?date=$DATE"
+hit "/api/forecast/accuracy?runDate=2026-11-30"
+hit "/api/report/daily?date=$DATE"
 
 # 越界日期应为 404 NO_DATA
 hit "/api/meta/day?date=2019-01-01" 404

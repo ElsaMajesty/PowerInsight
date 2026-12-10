@@ -35,7 +35,9 @@ def canon_user(name):
     name = (name or "").strip()
     return ADMIN_USER if name == "admin" else name
 
-WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+_ROOT = Path(__file__).resolve().parent.parent
+# 仓库布局：根/web；release 布局：server/app.py 与 index.html 同级目录
+WEB_DIR = _ROOT / "web" if (_ROOT / "web" / "index.html").exists() else _ROOT
 MIME = {
     ".html": "text/html; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
@@ -479,6 +481,8 @@ def api_load(p):
 
 def api_forecast_multi(p):
     run = p.get("runDate")
+    if run and not one("SELECT 1 FROM forecast_multi WHERE run_date=? LIMIT 1", (run,)):
+        run = None
     if not run:
         row = one("SELECT MAX(run_date) FROM forecast_multi")
         run = row[0] if row else None
@@ -577,6 +581,88 @@ def api_month_coal(p):
             "plant": [dict(r) for r in plant]}
 
 
+
+def api_node_heat(p):
+    """节点 × 时点电价矩阵（地图页/电价页热力图用）。"""
+    d = need_date(p)
+    rows = q("SELECT node, point, price FROM node_price WHERE date=? ORDER BY node", (d,))
+    if not rows:
+        raise ApiError(404, "NO_DATA", f"没有 {d} 的节点电价")
+    stat = q("SELECT node, avg_price, congested FROM node_day_stat WHERE date=? "
+             "ORDER BY avg_price DESC", (d,))
+    names = [r["node"] for r in stat if any(x["node"] == r["node"] for x in rows[:1])]
+    # 按 node_day_stat 排序，保证"最贵的在最上面"
+    order = [r["node"] for r in stat]
+    grid_map = {}
+    for r in rows:
+        grid_map.setdefault(r["node"], {})[r["point"]] = r["price"]
+    order = [n for n in order if n in grid_map] or list(grid_map)
+    grid = [[grid_map[n].get(i) for i in range(1, 97)] for n in order]
+    return {"success": True, "date": d, "unit": "元/MWh", "nodes": order,
+            "times": ["%02d:%02d" % ((i - 1) // 4, ((i - 1) % 4) * 15) for i in range(1, 97)],
+            "grid": grid}
+
+
+def api_forecast_accuracy(p):
+    """预测 vs 实际：只在目标日已经有真实日前电价时算 MAPE / 偏差。"""
+    run = p.get("runDate")
+    if not run:
+        row = one("SELECT MAX(run_date) AS r FROM forecast_multi")
+        run = row["r"] if row else None
+    if not run:
+        raise ApiError(404, "NO_DATA", "库里没有预测结果")
+    rows = q("SELECT target_date, point, value, price_type FROM forecast_multi "
+             "WHERE run_date=? ORDER BY target_date, point", (run,))
+    if not rows:
+        raise ApiError(404, "NO_DATA", f"没有运行日 {run} 的预测")
+    last = one("SELECT MAX(date) AS d FROM spot")["d"]
+    days = []
+    for td in sorted({r["target_date"] for r in rows}):
+        if td > last:
+            days.append({"date": td, "status": "未到日", "mape": None, "bias": None})
+            continue
+        pred = [r["value"] for r in rows if r["target_date"] == td and r["price_type"] in ("日前电价", "日前")]
+        act_rows = q("SELECT point, price FROM spot WHERE date=? AND category='全部类型' "
+                     "AND data_type='da' ORDER BY point", (td,))
+        act = [r["price"] for r in act_rows]
+        if not pred or not act:
+            days.append({"date": td, "status": "缺数据", "mape": None, "bias": None})
+            continue
+        n = min(len(pred), len(act))
+        pairs = [(pred[i], act[i]) for i in range(n) if act[i] not in (None, 0)]
+        if not pairs:
+            days.append({"date": td, "status": "缺数据", "mape": None, "bias": None})
+            continue
+        mape = sum(abs(pp - aa) / abs(aa) for pp, aa in pairs) / len(pairs) * 100
+        bias = sum(pp - aa for pp, aa in pairs) / len(pairs)
+        days.append({"date": td, "status": "可评估", "mape": round(mape, 2),
+                     "bias": round(bias, 1),
+                     "predAvg": round(sum(pp for pp, _ in pairs) / len(pairs), 1),
+                     "actAvg": round(sum(aa for _, aa in pairs) / len(pairs), 1)})
+    return {"success": True, "runDate": run, "days": days}
+
+
+def api_report_daily(p):
+    """当日六组指标，供「导出日报」用，口径与各页面一致。"""
+    d = need_date(p)
+    spot = one("SELECT * FROM spot_day_summary WHERE date=? AND category='全部类型'", (d,))
+    sup = one("SELECT * FROM supply_day_summary WHERE date=? AND data_type='日前'", (d,))
+    cg = one("SELECT * FROM congestion_day WHERE date=?", (d,))
+    ld = one("SELECT * FROM load_day WHERE date=?", (d,))
+    mp = one("SELECT node, avg_price FROM node_day_stat WHERE date=? ORDER BY avg_price DESC", (d,))
+    tp = one("SELECT node, avg_price FROM node_day_stat WHERE date=? ORDER BY avg_price ASC", (d,))
+    ok = one("SELECT COUNT(*) AS n FROM spot WHERE date=?", (d,))
+    return {"success": True, "date": d,
+            "spot": dict(spot) if spot else None,
+            "supply": dict(sup) if sup else None,
+            "congestion": dict(cg) if cg else None,
+            "load": dict(ld) if ld else None,
+            "nodeHigh": dict(mp) if mp else None,
+            "nodeLow": dict(tp) if tp else None,
+            "hasData": bool(ok and ok["n"])}
+
+
+
 ROUTES = {
     "/api/health": api_health,
     "/api/meta/catalog": api_catalog,
@@ -599,6 +685,9 @@ ROUTES = {
     "/api/month/supply": api_month_supply,
     "/api/month/node": api_month_node,
     "/api/month/coal": api_month_coal,
+    "/api/node/heat": api_node_heat,
+    "/api/forecast/accuracy": api_forecast_accuracy,
+    "/api/report/daily": api_report_daily,
 }
 
 

@@ -22,7 +22,7 @@ python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host
 - 密码取自 `PI_ADMIN_PASSWORD`，缺省用项目约定的默认密码（见 `docs/13-本地数据库与合体App.md`）
 - 口令用 `pbkdf2-sha256`（20 万轮 + 随机 salt）存储，不存明文
 
-## 接口一览（21 个数据 GET + 4 个认证 POST + 静态托管）
+## 接口一览（24 个数据 GET + 4 个认证 POST + 静态托管）
 
 | 接口 | 参数 | 内容 |
 | --- | --- | --- |
@@ -47,6 +47,9 @@ python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host
 | `GET /api/month/supply` | — | 84 个月供需月报 |
 | `GET /api/month/node` | `month` | 节点月度电价与阻塞统计 |
 | `GET /api/month/coal` | `month` | 煤价指数、港口库存、电厂可用天数 |
+| `GET /api/node/heat` | `date` | 37 节点 × 96 点电价矩阵（热力图用） |
+| `GET /api/forecast/accuracy` | `runDate?` | 预测 vs 实际逐日 MAPE / 偏差（只算已过目标日） |
+| `GET /api/report/daily` | `date` | 日报聚合：电价、供需、阻塞、节点高低价、用电偏差 |
 | `POST /api/auth/login` | `{username,password}` | 返回 `token`（7 天）、`expiresAt`、`user{username,displayName,role}` |
 | `POST /api/auth/register` | `{username,password,displayName?}` | 201 建号并直接发 token；账号 3~20 位 `[A-Za-z0-9_]`、密码 ≥8 位、显示名 ≤20 字；重名 409 `USER_EXISTS` |
 | `POST /api/auth/change-password` | `{username,oldPassword,newPassword}` | 校验旧密码 → 换 salt → 清掉该用户全部旧 token → 发新 token |
@@ -75,5 +78,5 @@ python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host
 ## 自检
 
 ```bash
-bash scripts/api_smoke.sh      # 21 个数据接口 + 登录/错密码 + 错误日期，26 项全过
+bash scripts/api_smoke.sh      # 24 个数据接口 + 登录/错密码 + 错误日期，29 项全过
 ```
