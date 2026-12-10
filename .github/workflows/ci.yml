@@ -32,6 +32,16 @@ jobs:
       - name: syntax check (jsx + json)
         run: node scripts/check-syntax.js
 
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: syntax check web release
+        run: node --check web/app.js
+
   flows:
     runs-on: ubuntu-latest
     steps:

@@ -2,7 +2,8 @@
 //
 // 课程约定不接第三方地图 SDK，所以用真实 lng/lat 画归一化散点图：位置关系准确，只是没有底图瓦片。
 import React, { useEffect, useMemo, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import Svg, { Circle, Text as SvgText } from 'react-native-svg';
 import { fetchMapNodes, fetchMapOverview, fetchNodeCurve } from '../api/data';
 import useApi from '../hooks/useApi';
@@ -117,7 +118,7 @@ function ScatterMap({ nodes, selectedName, onSelect }) {
   );
 }
 
-export default function MapScreen() {
+export default function MapScreen({ onOpenDevice }) {
   const { date, setDate, availableDates } = useApp();
   const [view, setView] = useState('nodes');
   const [filter, setFilter] = useState('all');
@@ -173,7 +174,17 @@ export default function MapScreen() {
     <PageHeader
       title="机组与节点电价"
       subtitle={`${date} · ${nodesApi.data.count} 个节点 · 单位 元/MWh`}
-      right={<DateField value={date} onChange={setDate} availableDates={availableDates} />}
+      right={
+        <View style={styles.headRight}>
+          {onOpenDevice ? (
+            <Pressable onPress={onOpenDevice} style={styles.deviceBtn} hitSlop={6}>
+              <Ionicons name="battery-charging-outline" size={15} color={colors.primary} />
+              <Text style={styles.deviceText}>设备</Text>
+            </Pressable>
+          ) : null}
+          <DateField value={date} onChange={setDate} availableDates={availableDates} />
+        </View>
+      }
     />
   );
 
@@ -309,6 +320,18 @@ function LegendDot({ color, text }) {
 }
 
 const styles = StyleSheet.create({
+  headRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  deviceBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  deviceText: { color: colors.primary, fontSize: fontSize.caption },
   bigPrice: { fontSize: fontSize.h2, fontWeight: '700' },
   legend: { flexDirection: 'row', marginTop: spacing.sm },
   legendItem: { flexDirection: 'row', alignItems: 'center', marginRight: spacing.md },

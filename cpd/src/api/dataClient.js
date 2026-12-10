@@ -11,7 +11,7 @@ function buildQuery(query) {
   return parts.length ? `?${parts.join('&')}` : '';
 }
 
-async function request(path, { method = 'GET', query, body } = {}) {
+async function request(path, { method = 'GET', query, body, token } = {}) {
   const url = `${DATA_API_BASE_URL}${path}${buildQuery(query)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
@@ -21,7 +21,10 @@ async function request(path, { method = 'GET', query, body } = {}) {
     res = await fetch(url, {
       method,
       signal: controller.signal,
-      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
     raw = await res.text();
@@ -45,5 +48,5 @@ async function request(path, { method = 'GET', query, body } = {}) {
   return json;
 }
 
-export const dataGet = (path, query) => request(path, { query });
-export const dataPost = (path, body) => request(path, { method: 'POST', body });
+export const dataGet = (path, query, token) => request(path, { query, token });
+export const dataPost = (path, body, token) => request(path, { method: 'POST', body, token });

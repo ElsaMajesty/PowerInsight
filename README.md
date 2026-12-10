@@ -43,7 +43,7 @@ App 端不做任何重算，保证界面数字与报告口径完全一致。
 ```
 .
 ├── cpd/                  Expo App
-│   ├── App.js            登录门 + 底部导航：地图 / 电价 / 供需 / 预测 / 设备
+│   ├── App.js            登录门 + 底部四个 Tab：地图 / 电价 / 供需 / 预测（设备从地图右上进入）
 │   └── src/
 │       ├── config.js     唯一需要手改的配置（设备 1880 / 数据 1881 / USE_MOCK）
 │       ├── api/          dataClient.js + data.js（数据服务 21 接口）、client.js + endpoints.js（设备 8 接口）、mockServer.js
@@ -51,7 +51,7 @@ App 端不做任何重算，保证界面数字与报告口径完全一致。
 │       ├── context/      AuthContext（登录态）、AppContext（库健康 + 2557 天日期全集）
 │       ├── hooks/        useApi（加载/错误/刷新/轮询）
 │       ├── mock/         8 个接口的静态数据
-│       └── screens/      五个页面
+│       └── screens/      登录 + 四页 + 设备页
 ├── ctcp/                 Node-RED 后端
 │   └── flows/            make_flows.py（生成脚本）+ powerinsight-flows.json（8 接口 + 设备状态机）
 ├── data-platform/        数据侧公共能力
@@ -64,7 +64,9 @@ App 端不做任何重算，保证界面数字与报告口径完全一致。
 │   ├── 03-supply-demand/ 供需平衡、断面阻塞、气象、煤价、用电
 │   └── 04-forecast/      特征工程、模型训练、预测导出
 ├── etl/                  桌面数据 → 本地 SQLite（schema.sql 48 表 + build_db.py）
-├── server/               数据服务：标准库 http.server，21 个只读接口 + 登录，零依赖
+├── server/               数据服务：标准库 http.server，21 个只读接口 + 4 个认证接口，零依赖
+├── web/                  Web 版（Release）：登录 + 四界面，零依赖，同源调用 1881
+├── etl/                  schema.sql + build_db.py（--lean / --prune 只入接口用到的表）
 ├── analytics/            可选分析层（非课程交付物）：Streamlit 看板 + LightGBM 骨架
 ├── docs/                 契约、分工、里程碑、数据字典、答辩准备
 ├── poster/               海报规格
@@ -80,7 +82,8 @@ App 端不做任何重算，保证界面数字与报告口径完全一致。
 ```bash
 python3 etl/build_db.py          # 约 35 秒，产出 ~/PowerInsightData/powerinsight.db（48 表 / 1220 万行 / 1.08 GB）
 python3 server/app.py            # 起数据服务 http://0.0.0.0:1881
-bash scripts/api_smoke.sh        # 21 接口 + 登录 + 错误日期自检
+bash scripts/api_smoke.sh        # 21 数据接口 + 认证 + 错误日期，26 项自检
+bash scripts/release_web.sh      # 打包 dist/powerinsight-web-<版本>.zip
 ```
 
 App：
@@ -92,7 +95,8 @@ npm start          # 扫码 / 按 i 进 iOS 模拟器 / 按 a 进 Android 模拟
 npm run check      # 纯语法自检，不装依赖也能跑
 ```
 
-登录账号 `admin`，密码见 `docs/13-本地数据库与合体App.md`（服务端存 pbkdf2 哈希）。
+登录账号 `admin`，密码见 `docs/13-本地数据库与合体App.md`（服务端存 pbkdf2 哈希）；
+登录页也能自己注册新账号（默认权限 viewer，`PI_ALLOW_REGISTER=0` 可关）。
 
 数据页直接读 1881 的本地库；设备页走 1880 的 Node-RED，`USE_MOCK = true` 时可用内置 mock 演示。
 联调时把 `API_BASE_URL` / `DATA_API_BASE_URL` 改成电脑的局域网 IPv4。

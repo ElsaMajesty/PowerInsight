@@ -32,3 +32,13 @@ export const fetchCoal = (month) => dataGet('/api/month/coal', { month });
 
 export const login = (username, password) =>
   dataPost('/api/auth/login', { username, password });
+
+export const register = (username, password, displayName) =>
+  dataPost('/api/auth/register', { username, password, displayName });
+
+export const logout = (token) => dataPost('/api/auth/logout', { token });
+
+export const me = (token) => dataGet('/api/auth/me', {}, token);
+
+export const changePassword = (token, oldPassword, newPassword) =>
+  dataPost('/api/auth/change-password', { token, oldPassword, newPassword });

@@ -1,6 +1,6 @@
 # cpd · PowerInsight App
 
-Expo SDK 51 / React Native 0.74 的移动端。**先登录，再进五个 Tab：地图 / 电价 / 供需 / 预测 / 设备。**
+Expo SDK 51 / React Native 0.74 的移动端。**先登录，再进四个 Tab：地图 / 电价 / 供需 / 预测；设备页从地图页右上「设备」进入。**
 前四个读本地数据库服务（1881），设备页走 Node-RED（1880）并且是唯一下发控制指令的页面。
 
 两套后端：
@@ -29,7 +29,7 @@ export const USE_MOCK = false;
 
 安卓模拟器把 IP 换成 `10.0.2.2`，iOS 模拟器用 `127.0.0.1`。
 
-登录账号 `admin`，密码由 `server/app.py` 首次建号时写入（`PI_ADMIN_PASSWORD` 可覆盖）。
+登录账号 `admin`，密码由 `server/app.py` 首次建号时写入（`PI_ADMIN_PASSWORD` 可覆盖）；登录页可切到「注册」自助建号，密码可在「设备 → 账户与安全」里改。
 数据服务与登录细节见 `docs/13-本地数据库与合体App.md`。
 
 三种运行方式的地址差异（真机 / 安卓模拟器 / iOS 模拟器）、Expo Go 版本对应关系，见 `docs/12-App运行与真机调试.md`。
@@ -38,7 +38,7 @@ export const USE_MOCK = false;
 
 ```
 cpd/
-├── App.js                 导航容器：SafeAreaProvider + AppProvider + ErrorBoundary + 5 个 Tab
+├── App.js                 导航容器：AuthProvider + AppProvider + ErrorBoundary + 4 个 Tab（deviceOpen 时整屏设备页）
 ├── app.json               Expo 配置（名称、包名、竖屏、深色底）
 ├── src/
 │   ├── config.js          唯一需要手改的配置：BASE_URL / USE_MOCK / 超时
@@ -60,7 +60,7 @@ cpd/
 │   │   ├── SocRing.js     SOC 环形
 │   │   ├── HealthBanner.js 后端未连接 / 快照未就绪提示
 │   │   └── ErrorBoundary.js 渲染兜底
-│   ├── screens/           五个页面
+│   ├── screens/           登录 + 四页 + 设备页
 │   ├── mock/              8 个接口的静态数据（与快照同源）
 │   └── utils/format.js    日期、千分位、百分比
 └── scripts/check-syntax.js  逐文件 node --check

@@ -35,6 +35,16 @@ C03 = "03_供需"
 C04 = "04_预测"
 
 
+# 瘦身模式：只入库「有接口读取」的表。
+# 被跳过的是纯中间/备用表（没有 endpoint 读）：unit_status_day / unit_capacity_curve /
+# maintenance / must_run / region_profile / report_month / report_month_summary。
+LEAN = False
+LEAN_TABLES = (
+    "unit_status_day", "unit_capacity_curve", "maintenance",
+    "must_run", "region_profile", "report_month", "report_month_summary",
+)
+
+
 def log(msg):
     print(msg, flush=True)
 
@@ -137,13 +147,15 @@ def ingest_map(conn, days):
                     status = u.get("status") or []
                     on = sum(1 for s in status if s == "开机")
                     rows.append((d, u.get("plant"), u.get("unitName"), on))
-                cur.executemany("INSERT OR REPLACE INTO unit_status_day VALUES (?,?,?,?)", rows)
+                if not LEAN:
+                    cur.executemany("INSERT OR REPLACE INTO unit_status_day VALUES (?,?,?,?)", rows)
                 n_units += len(rows)
                 curve = data.get("openCapacityCurve") or []
                 axis = data.get("timeAxis") or []
-                cur.executemany(
-                    "INSERT OR REPLACE INTO unit_capacity_curve VALUES (?,?,?,?)",
-                    [(d, i + 1, axis[i] if i < len(axis) else None, v) for i, v in enumerate(curve)])
+                if not LEAN:
+                    cur.executemany(
+                        "INSERT OR REPLACE INTO unit_capacity_curve VALUES (?,?,?,?)",
+                        [(d, i + 1, axis[i] if i < len(axis) else None, v) for i, v in enumerate(curve)])
                 s = data.get("summary") or {}
                 cur.execute("INSERT OR REPLACE INTO unit_day_summary VALUES (?,?,?,?,?,?,?,?)", (
                     d, s.get("开机台数"), s.get("必开机台数"), s.get("停机台数"),
@@ -173,8 +185,8 @@ def ingest_map(conn, days):
                             d, name, sum(vals) / len(vals), max(vals), min(vals),
                             1 if node.get("congested") else 0))
 
-    # 月度四张表：只跑一次（全部月份）
-    for p in sorted((root / "03_检修计划").glob("maintenance_*.json")):
+    # 月度四张表：只跑一次（全部月份）；瘦身模式跳过没有接口读取的三张
+    for p in ([] if LEAN else sorted((root / "03_检修计划").glob("maintenance_*.json"))):
         data = load_json(p)
         if not data:
             continue
@@ -184,7 +196,7 @@ def ingest_map(conn, days):
              r.get("容量(MW)"), r.get("申请开工时间"), r.get("申请完工时间"), r.get("工期(天)"))
             for r in data.get("list") or []])
 
-    for p in sorted((root / "04_必开必停").glob("mustrun_*.json")):
+    for p in ([] if LEAN else sorted((root / "04_必开必停").glob("mustrun_*.json"))):
         data = load_json(p)
         if not data:
             continue
@@ -194,7 +206,7 @@ def ingest_map(conn, days):
              r.get("状态"), r.get("原因"))
             for r in data.get("list") or []])
 
-    for p in sorted((root / "05_分区概况").glob("region_profile_*.json")):
+    for p in ([] if LEAN else sorted((root / "05_分区概况").glob("region_profile_*.json"))):
         data = load_json(p)
         if not data:
             continue
@@ -217,7 +229,7 @@ def ingest_map(conn, days):
             for r in data.get("nodes") or []])
 
     conn.commit()
-    return f"unit_status {n_units} 行"
+    return f"unit_status {n_units} 行" if not LEAN else "机组/节点（瘦身模式，跳过状态明细）"
 
 
 # ------------------------------------------------------------------ 02 电价
@@ -524,10 +536,12 @@ def ingest_forecast_month(conn):
                 if key == "date" or not isinstance(v, dict):
                     continue
                 rows.append((m, r.get("date"), key, v.get("电量"), v.get("均价")))
-        cur.executemany("INSERT INTO report_month VALUES (?,?,?,?,?)", rows)
+        if not LEAN:
+            cur.executemany("INSERT INTO report_month VALUES (?,?,?,?,?)", rows)
         for k, v in (data.get("monthlySummary") or {}).items():
             if isinstance(v, (int, float)):
-                cur.execute("INSERT INTO report_month_summary VALUES (?,?,?)", (m, k, v))
+                if not LEAN:
+                    cur.execute("INSERT INTO report_month_summary VALUES (?,?,?)", (m, k, v))
     conn.commit()
     return "旬/月预测 + 报告完成"
 
@@ -568,7 +582,13 @@ def main():
     ap.add_argument("--limit-days", type=int, default=0)
     ap.add_argument("--db", default=str(DB_PATH))
     ap.add_argument("--fresh", action="store_true", help="删库重建")
+    ap.add_argument("--lean", action="store_true",
+                    help="瘦身模式：跳过没有接口读取的表（状态明细/机组曲线/检修/必开必停/分区概况/月报）")
+    ap.add_argument("--prune", action="store_true",
+                    help="建完后 DROP 上述表并 VACUUM（用于已建好的老库）")
+    global LEAN
     args = ap.parse_args()
+    LEAN = bool(args.lean)
 
     db = Path(args.db)
     if args.fresh and db.exists():
@@ -622,6 +642,14 @@ def main():
         n = cur.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
         if n:
             log(f"      {t:<24} {n:>10,}")
+    if args.prune or LEAN:
+        log("[etl] 瘦身：DROP 无接口读取的表并 VACUUM ...")
+        for t in LEAN_TABLES:
+            cur.execute(f"DROP TABLE IF EXISTS {t}")
+        conn.commit()
+        conn.execute("VACUUM")
+        conn.commit()
+
     if BAD:
         log(f"[etl] 坏文件 {len(BAD)} 个，前 5 条：")
         for p, e in BAD[:5]:

@@ -53,8 +53,31 @@ function ActionBtn({ label, onPress, active, tone = colors.primary, disabled }) 
   );
 }
 
-export default function DeviceScreen() {
-  const { signOut } = useAuth();
+export default function DeviceScreen({ onClose }) {
+  const { signOut, user, changePassword } = useAuth();
+  const [oldPwd, setOldPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+  const [pwdMsg, setPwdMsg] = useState('');
+  const [pwdBusy, setPwdBusy] = useState(false);
+
+  const submitPwd = async () => {
+    if (!oldPwd || newPwd.length < 8) {
+      setPwdMsg('新密码至少 8 位');
+      return;
+    }
+    setPwdBusy(true);
+    setPwdMsg('');
+    try {
+      await changePassword(oldPwd, newPwd);
+      setOldPwd('');
+      setNewPwd('');
+      setPwdMsg('密码已更新，其他设备已失效');
+    } catch (e) {
+      setPwdMsg(describeError(e).text);
+    } finally {
+      setPwdBusy(false);
+    }
+  };
   const status = useApi(() => fetchDeviceStatus(), [], { pollMs: 5000 });
   const logs = useApi(() => fetchCommandLog(20), []);
 
@@ -105,9 +128,16 @@ export default function DeviceScreen() {
         title="储能设备"
         subtitle={`${device.deviceId} · 软件模拟单元 · 状态每 10 秒演进`}
         right={
-          <Text onPress={signOut} style={styles.logout}>
-            退出登录
-          </Text>
+          <View style={styles.headRight}>
+            {onClose ? (
+              <Text onPress={onClose} style={styles.logout}>
+                返回
+              </Text>
+            ) : null}
+            <Text onPress={signOut} style={styles.logout}>
+              退出登录
+            </Text>
+          </View>
         }
       />
       <HealthBanner />
@@ -239,6 +269,53 @@ export default function DeviceScreen() {
         <Text style={styles.tip}>还没有指令记录，下发一条试试。</Text>
       )}
 
+      <Text style={styles.section}>账户与安全</Text>
+      <Card>
+        <Row label="账号" value={user ? user.username : '—'} />
+        <Row label="显示名" value={(user && user.displayName) || '—'} />
+        <Row
+          label="角色"
+          value={user && user.role === 'admin' ? '管理员' : '普通用户'}
+          valueColor={user && user.role === 'admin' ? colors.accent : colors.text}
+        />
+        <View style={styles.rule} />
+        <Text style={styles.inputLabel}>修改密码</Text>
+        <View style={styles.row}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.inputLabel}>原密码</Text>
+            <TextInput
+              value={oldPwd}
+              onChangeText={setOldPwd}
+              secureTextEntry
+              placeholder="原密码"
+              placeholderTextColor={colors.muted}
+              style={styles.input}
+            />
+          </View>
+          <View style={{ flex: 1, marginLeft: spacing.sm }}>
+            <Text style={styles.inputLabel}>新密码（≥8 位）</Text>
+            <TextInput
+              value={newPwd}
+              onChangeText={setNewPwd}
+              secureTextEntry
+              placeholder="新密码"
+              placeholderTextColor={colors.muted}
+              style={styles.input}
+            />
+          </View>
+        </View>
+        <ActionBtn
+          label={pwdBusy ? '提交中…' : '更新密码'}
+          disabled={pwdBusy}
+          onPress={submitPwd}
+        />
+        {pwdMsg ? (
+          <Text style={[styles.tip, { color: pwdMsg.includes('已更新') ? colors.good : colors.bad }]}>
+            {pwdMsg}
+          </Text>
+        ) : null}
+      </Card>
+
       <Text style={styles.foot}>
         全部控制走 POST /api/device/command，请求体 {`{ command, value }`}；
         成功后后端返回完整 device 对象，页面直接用它刷新，不等下一次轮询。
@@ -248,6 +325,7 @@ export default function DeviceScreen() {
 }
 
 const styles = StyleSheet.create({
+  headRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   logout: {
     color: colors.muted,
     fontSize: fontSize.small,

@@ -1,6 +1,6 @@
 # 13 · 本地数据库与合体 App
 
-这一版把原来分开跑的四个模块合成了一个 App：**一个登录页 + 四个功能界面 + 一个设备页**，
+这一版把原来分开跑的四个模块合成了一个 App：**一个登录页 + 四个功能界面**（设备页从地图页右上角进入），
 数据不再靠 Node-RED 拼快照，而是统一读本机 SQLite。
 
 ## 为什么换成"本地库 + 只读接口"
@@ -21,10 +21,11 @@
 桌面原始数据 ~/Desktop/分类数据/datasets_四类（160 万 JSON / ~10 GB）
         │  python3 etl/build_db.py（一次性，约 35 秒）
         ▼
-~/PowerInsightData/powerinsight.db（48 表 / 1220 万行 / 1.08 GB）
+~/PowerInsightData/powerinsight.db（41 表 / 1173 万行 / 887 MB，只留接口会用到的表）
         │  python3 server/app.py（标准库 http.server，只读连接）
-        ▼  http://0.0.0.0:1881  21 个 GET + POST /api/auth/login
-Expo App（cpd/）：登录页 → 地图 / 电价 / 供需 / 预测 / 设备
+        ▼  http://0.0.0.0:1881  21 个 GET + 4 个认证接口 + 托管 web/
+两个前端：Web（web/，浏览器直接开）/ Expo App（cpd/）
+          登录页 → 地图 / 电价 / 供需 / 预测（设备从地图进入）
 ```
 
 设备页仍走 Node-RED（1880）的模拟储能状态机，两个后端互不影响：
@@ -52,10 +53,20 @@ npm --prefix cpd run check       # App 层语法自检
 
 ## 登录
 
-- 账号 `admin`（显示名 张宝琦），密码默认取项目约定的演示口令；可用 `PI_ADMIN_PASSWORD` 覆盖
-- 服务启动时若 `app_user` 为空即建号；口令存 `pbkdf2-sha256`（20 万轮 + salt），不存明文
-- App 侧登录态只放内存：杀掉 App 需重登，不落盘，答辩演示最省事
-- 退出登录在「设备」页右上角
+四个认证接口，都在 `server/app.py` 里，零依赖：
+
+| 接口 | 作用 | 说明 |
+| --- | --- | --- |
+| `POST /api/auth/login` | 登录 | 返回 `token`（有效期 7 天）与 `user{username,displayName,role}` |
+| `POST /api/auth/register` | 注册 | 账号 3~20 位字母数字下划线，密码 ≥8 位，显示名 ≤20 字，默认角色 `viewer`；`PI_ALLOW_REGISTER=0` 可关 |
+| `POST /api/auth/change-password` | 改密 | 校验旧密码，换新 salt，清掉该用户全部旧 token 后发新 token |
+| `POST /api/auth/logout` | 退出 | 删掉本次 token |
+| `GET /api/auth/me` | 当前用户 | 带 `Authorization: Bearer <token>` 校验登录态 |
+
+- 默认账号 `admin`（显示名 张宝琦、角色 admin），密码取 `PI_ADMIN_PASSWORD`，缺省是项目约定的演示口令
+- 口令存 `pbkdf2-sha256`（20 万轮 + salt），不存明文；`app_user` 有 `role` / `status`，`status` 非 `active` 直接 403
+- token 落 `app_session` 表，**服务重启后仍然有效**；Web 端存 `localStorage`，App 端只放内存
+- 退出登录：Web 在右上角用户菜单；App 在「设备」页右上角
 
 ## 四个界面
 
@@ -65,7 +76,7 @@ npm --prefix cpd run check       # App 层语法自检
 | **电价** | 96/24 点现货曲线（全品类/新能源/火电 × 日前/实时）、早午晚时段均价、日前−实时价差、中长期分时段成交与融合成交走势 | `/api/price/spot`、`/api/price/spread`、`/api/price/trade` |
 | **供需** | 负荷/风/光/水/非市场化火电/出清空间曲线、负荷率与新能源占比、受阻断面明细与价差、10 市气象、用电预测偏差与行业拆分 | `/api/supply/*` |
 | **预测** | 多日 4 天·96 点 / 旬度 10 天·24 点 / 月度 31 天·24 点三条预测链路，逐日汇总与相似日排名 | `/api/forecast/*` |
-| **设备** | 模拟储能 SOC/模式/功率、阈值调节、指令历史（走 1880） | Node-RED 8 接口 |
+| **设备**（地图页右上「设备」进入，不占底部 Tab） | 模拟储能 SOC/模式/功率、阈值调节、指令历史（走 1880）＋「账户与安全」改密卡 | Node-RED 8 接口 |
 
 日期选择器接的是库里真实存在的 2557 天，默认停在"不晚于今天的最后一天"；
 越界日期直接给中文提示而不是白屏。
@@ -83,6 +94,17 @@ export const DATA_API_BASE_URL = 'http://192.168.1.12:1881';  // 数据服务（
 
 ## 入库范围的取舍
 
+只有接口真的读的表才进库。`etl/build_db.py --lean` 会跳过 7 张没有 endpoint 读的表
+（`unit_status_day`、`unit_capacity_curve`、`maintenance`、`must_run`、`region_profile`、
+`report_month`、`report_month_summary`，合计约 47 万行），建完即 DROP + VACUUM：
+
+```bash
+python3 etl/build_db.py --fresh --lean      # 新建瘦身库（887 MB，原 1.08 GB）
+python3 etl/build_db.py --prune             # 给已经建好的老库做同样的裁剪
+```
+
+表 ↔ 接口 ↔ 界面的完整对照见 `docs/14-数据使用审计.md`。
+
 - **入**：四大类展示所需的全部日频数据（机组、节点电价、现货、中长期、供需、断面、气象、煤价、用电汇总、预测、相似日、月报）
 - **不入**：`04_训练数据`（79 万文件，模型输入）、`03_汇总与档案` 下的单户用电明细（77 万文件，已被行业汇总覆盖）
 - 需要这两块时直接读原始目录，或改 `etl/build_db.py` 的 `ingest_*` 增表
@@ -92,6 +114,6 @@ export const DATA_API_BASE_URL = 'http://192.168.1.12:1881';  // 数据服务（
 | 现象 | 原因 / 处理 |
 | --- | --- |
 | App 一直"连不上后端" | 数据服务没起，或手机与电脑不在同一 Wi-Fi，或 1881 被防火墙挡 |
-| 登录提示"账号或密码不正确" | 库里的账号是首次建库时写入的；改了密码要 `update app_user set password_hash=...` 或删表重起服务 |
+| 登录提示"账号或密码不正确" | 账号不存在或密码错；忘记密码直接删 `app_user` 表重启服务，会按 `PI_ADMIN_PASSWORD` 重建 admin |
 | 某天一片空白 | 该日期库里没有（`NO_DATA`）。日期选择器里灰掉的日期就是没有数据 |
 | 设备页连不上 | Node-RED 没起（1880）；数据页不受影响 |

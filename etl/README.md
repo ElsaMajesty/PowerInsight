@@ -38,6 +38,11 @@ python3 etl/build_db.py --since 2026-12-01 --until 2026-12-03 --limit-days 3
 
 # 指定库路径 / 重建
 python3 etl/build_db.py --db /tmp/t.db --fresh
+
+# 瘦身：只入接口真的会读的表（省约 47 万行 / 196 MB）
+python3 etl/build_db.py --fresh --lean
+# 给已经建好的库做同样的裁剪（DROP + VACUUM）
+python3 etl/build_db.py --prune
 ```
 
 参数：

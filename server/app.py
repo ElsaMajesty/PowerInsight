@@ -27,6 +27,19 @@ HOME = Path.home()
 DB_PATH = Path(os.environ.get("PI_DB", HOME / "PowerInsightData" / "powerinsight.db"))
 PORT = int(os.environ.get("PI_PORT", "1881"))
 TOKEN_TTL = 7 * 24 * 3600
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+MIME = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".woff2": "font/woff2",
+}
+ALLOW_REGISTER = os.environ.get("PI_ALLOW_REGISTER", "1") != "0"
+
 
 _local = threading.local()
 
@@ -68,27 +81,159 @@ def need_date(p, name="date", default=None):
 
 
 # ---------------------------------------------------------------- 认证
+# 账号存在库里的 app_user（服务本身用只读连接，写账号时临时开可写连接）；
+# 会话存在 app_session，token 落库，服务重启后仍然有效。
+
+def rw():
+    c = sqlite3.connect(DB_PATH, timeout=5)
+    c.row_factory = sqlite3.Row
+    return c
+
 
 def ensure_user_table(path):
-    """单独用可写连接建用户表并种一个默认账号（服务本身是只读的）。"""
+    """建/升级账号与会话表，并种一个默认管理员（服务本身是只读的）。"""
     c = sqlite3.connect(path)
     c.execute("""CREATE TABLE IF NOT EXISTS app_user (
         username TEXT PRIMARY KEY, salt TEXT, pwd_hash TEXT,
         display_name TEXT, created_at TEXT, last_login TEXT)""")
+    cols = {r[1] for r in c.execute("PRAGMA table_info(app_user)")}
+    for name, ddl in (("role", "TEXT DEFAULT 'viewer'"),
+                      ("status", "TEXT DEFAULT 'active'")):
+        if name not in cols:
+            c.execute(f"ALTER TABLE app_user ADD COLUMN {name} {ddl}")
+    c.execute("""CREATE TABLE IF NOT EXISTS app_session (
+        token TEXT PRIMARY KEY, username TEXT, created_at INTEGER, expires_at INTEGER)""")
+    c.execute("DELETE FROM app_session WHERE expires_at < ?", (int(time.time()),))
     row = c.execute("SELECT COUNT(*) FROM app_user").fetchone()[0]
     if not row:
         salt = secrets.token_hex(8)
         pwd = os.environ.get("PI_ADMIN_PASSWORD", "Frozen ELSA 122159")
         h = hashlib.pbkdf2_hmac("sha256", pwd.encode(), salt.encode(), 200_000).hex()
-        c.execute("INSERT INTO app_user VALUES (?,?,?,?,?,?)",
-                  ("admin", salt, h, "张宝琦", datetime.now().isoformat(timespec="seconds"), None))
-        c.commit()
-        print(f"[server] 已建默认账号 admin（密码见 PI_ADMIN_PASSWORD 或内置默认）")
+        c.execute("""INSERT INTO app_user
+                     (username, salt, pwd_hash, display_name, created_at, last_login, role, status)
+                     VALUES (?,?,?,?,?,?,?,?)""",
+                  ("admin", salt, h, "张宝琦", datetime.now().isoformat(timespec="seconds"),
+                   None, "admin", "active"))
+        print("[server] 已建默认账号 admin（密码见 PI_ADMIN_PASSWORD 或内置默认）")
+    else:
+        # 老库补 role：第一个账号视为管理员
+        c.execute("UPDATE app_user SET role='admin' WHERE username='admin' AND (role IS NULL OR role='')")
+    c.commit()
     c.close()
 
 
 def hash_pwd(salt, pwd):
     return hashlib.pbkdf2_hmac("sha256", pwd.encode(), salt.encode(), 200_000).hex()
+
+
+def user_public(row):
+    return {"username": row["username"], "displayName": row["display_name"],
+            "role": row["role"] or "viewer"}
+
+
+def issue_token(username):
+    token = secrets.token_hex(24)
+    exp = int(time.time()) + TOKEN_TTL
+    c = rw()
+    c.execute("INSERT INTO app_session (token, username, created_at, expires_at) VALUES (?,?,?,?)",
+              (token, username, int(time.time()), exp))
+    c.commit()
+    c.close()
+    return token, exp
+
+
+def session_user(token):
+    if not token:
+        return None
+    c = rw()
+    row = c.execute("""SELECT u.* FROM app_session s JOIN app_user u ON u.username = s.username
+                       WHERE s.token=? AND s.expires_at > ?""", (token, int(time.time()))).fetchone()
+    c.close()
+    return row
+
+
+def token_of(handler, body=None):
+    auth = handler.headers.get("Authorization") or ""
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    if body and body.get("token"):
+        return str(body["token"])
+    return ""
+
+
+def check_register(body):
+    username = (body.get("username") or "").strip()
+    password = body.get("password") or ""
+    display = (body.get("displayName") or "").strip() or username
+    if not (3 <= len(username) <= 20) or not all(ch.isalnum() or ch == "_" for ch in username):
+        raise ApiError(400, "INVALID_PARAM", "账号需 3~20 位字母、数字或下划线")
+    if len(password) < 8:
+        raise ApiError(400, "INVALID_PARAM", "密码至少 8 位")
+    if len(display) > 20:
+        raise ApiError(400, "INVALID_PARAM", "显示名不超过 20 个字")
+    return username, password, display
+
+
+def do_login(body):
+    username = (body.get("username") or "").strip()
+    password = body.get("password") or ""
+    c = rw()
+    row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
+    if not row or not hmac.compare_digest(hash_pwd(row["salt"], password), row["pwd_hash"]):
+        c.close()
+        raise ApiError(401, "AUTH_FAILED", "账号或密码不正确")
+    if (row["status"] or "active") != "active":
+        c.close()
+        raise ApiError(403, "ACCOUNT_DISABLED", "账号已被停用，请联系管理员")
+    c.execute("UPDATE app_user SET last_login=? WHERE username=?",
+              (datetime.now().isoformat(timespec="seconds"), username))
+    c.commit()
+    row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
+    c.close()
+    token, exp = issue_token(username)
+    return {"success": True, "token": token, "expiresAt": exp, "user": user_public(row)}
+
+
+def do_register(body):
+    if not ALLOW_REGISTER:
+        raise ApiError(403, "REGISTER_CLOSED", "本机已关闭注册（PI_ALLOW_REGISTER=0）")
+    username, password, display = check_register(body)
+    salt = secrets.token_hex(8)
+    c = rw()
+    if c.execute("SELECT 1 FROM app_user WHERE username=?", (username,)).fetchone():
+        c.close()
+        raise ApiError(409, "USER_EXISTS", "这个账号已被注册")
+    c.execute("""INSERT INTO app_user
+                 (username, salt, pwd_hash, display_name, created_at, last_login, role, status)
+                 VALUES (?,?,?,?,?,?,?,?)""",
+              (username, salt, hash_pwd(salt, password), display,
+               datetime.now().isoformat(timespec="seconds"), None, "viewer", "active"))
+    c.commit()
+    row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
+    c.close()
+    token, exp = issue_token(username)
+    return {"success": True, "token": token, "expiresAt": exp, "user": user_public(row)}
+
+
+def do_change_password(body, handler):
+    row = session_user(token_of(handler, body))
+    if not row:
+        raise ApiError(401, "AUTH_REQUIRED", "请先登录")
+    old = body.get("oldPassword") or ""
+    new = body.get("newPassword") or ""
+    if not hmac.compare_digest(hash_pwd(row["salt"], old), row["pwd_hash"]):
+        raise ApiError(401, "AUTH_FAILED", "原密码不正确")
+    if len(new) < 8:
+        raise ApiError(400, "INVALID_PARAM", "新密码至少 8 位")
+    salt = secrets.token_hex(8)
+    c = rw()
+    c.execute("UPDATE app_user SET salt=?, pwd_hash=? WHERE username=?",
+              (salt, hash_pwd(salt, new), row["username"]))
+    c.execute("DELETE FROM app_session WHERE username=?", (row["username"],))
+    c.commit()
+    c.close()
+    token, exp = issue_token(row["username"])
+    return {"success": True, "token": token, "expiresAt": exp, "message": "密码已更新，其他设备已失效"}
 
 
 # ---------------------------------------------------------------- 业务查询
@@ -462,19 +607,58 @@ class Handler(BaseHTTPRequestHandler):
     def do_OPTIONS(self):
         self._send(200, {"success": True})
 
+    # ---------------------------------------------------------- 静态文件（Web 版）
+    def _static(self, path):
+        if not WEB_DIR.exists():
+            return self._send(404, {"success": False, "error": {
+                "code": "NOT_FOUND", "message": "没有 web/ 目录，Web 版未部署"}})
+        rel = "index.html" if path in ("/", "/index.html") else path.lstrip("/")
+        # 简单的目录穿越防护
+        target = (WEB_DIR / rel).resolve()
+        if not str(target).startswith(str(WEB_DIR.resolve())) or not target.is_file():
+            return self._send(404, {"success": False, "error": {
+                "code": "NOT_FOUND", "message": f"找不到静态资源：{path}"}})
+        body = target.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", MIME.get(target.suffix.lower(), "application/octet-stream"))
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache" if target.suffix == ".html" else "max-age=3600")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_text(self, status, text, ctype="text/plain; charset=utf-8"):
+        body = text.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         u = urlparse(self.path)
         p = {k: v[0] for k, v in parse_qs(u.query).items()}
+
+        if u.path == "/api/auth/me":
+            row = session_user(token_of(self))
+            if not row:
+                return self._send(401, {"success": False, "error": {
+                    "code": "AUTH_REQUIRED", "message": "未登录或登录已过期"}})
+            return self._send(200, {"success": True, "user": user_public(row)})
+
         fn = ROUTES.get(u.path)
-        if not fn:
-            return self._send(404, {"success": False, "error": {"code": "NOT_FOUND",
-                                                                "message": f"没有这个接口：{u.path}"}})
-        try:
-            return self._send(200, fn(p))
-        except ApiError as e:
-            return self._send(e.status, {"success": False, "error": {"code": e.code, "message": e.message}})
-        except Exception as e:  # noqa: BLE001
-            return self._send(500, {"success": False, "error": {"code": "INTERNAL", "message": repr(e)}})
+        if fn:
+            try:
+                return self._send(200, fn(p))
+            except ApiError as e:
+                return self._send(e.status, {"success": False, "error": {"code": e.code, "message": e.message}})
+            except Exception as e:  # noqa: BLE001
+                return self._send(500, {"success": False, "error": {"code": "INTERNAL", "message": repr(e)}})
+
+        # 静态资源：/ 、/app.js、/styles.css、/favicon.svg ……
+        if u.path.startswith("/api/"):
+            return self._send(404, {"success": False, "error": {
+                "code": "NOT_FOUND", "message": f"没有这个接口：{u.path}"}})
+        return self._static(u.path)
 
     def do_POST(self):
         u = urlparse(self.path)
@@ -483,33 +667,29 @@ class Handler(BaseHTTPRequestHandler):
         try:
             body = json.loads(raw or b"{}")
         except json.JSONDecodeError:
-            return self._send(400, {"success": False, "error": {"code": "INVALID_PAYLOAD",
-                                                                "message": "请求体不是合法 JSON"}})
-        if u.path == "/api/auth/login":
-            username = (body.get("username") or "").strip()
-            password = body.get("password") or ""
-            c = sqlite3.connect(DB_PATH)
-            c.row_factory = sqlite3.Row
-            row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
-            if not row:
-                c.close()
-                return self._send(401, {"success": False, "error": {
-                    "code": "AUTH_FAILED", "message": "账号或密码不正确"}})
-            if not hmac.compare_digest(hash_pwd(row["salt"], password), row["pwd_hash"]):
-                c.close()
-                return self._send(401, {"success": False, "error": {
-                    "code": "AUTH_FAILED", "message": "账号或密码不正确"}})
-            c.execute("UPDATE app_user SET last_login=? WHERE username=?",
-                      (datetime.now().isoformat(timespec="seconds"), username))
-            c.commit()
-            c.close()
-            exp = int(time.time()) + TOKEN_TTL
-            token = hashlib.sha256(f"{username}:{exp}:{row['pwd_hash'][:16]}".encode()).hexdigest()[:40]
-            return self._send(200, {"success": True, "token": token, "expiresAt": exp,
-                                    "user": {"username": username,
-                                             "displayName": row["display_name"]}})
-        return self._send(404, {"success": False, "error": {"code": "NOT_FOUND",
-                                                            "message": f"没有这个接口：{u.path}"}})
+            return self._send(400, {"success": False, "error": {
+                "code": "INVALID_PAYLOAD", "message": "请求体不是合法 JSON"}})
+        try:
+            if u.path == "/api/auth/login":
+                return self._send(200, do_login(body))
+            if u.path == "/api/auth/register":
+                return self._send(201, do_register(body))
+            if u.path == "/api/auth/logout":
+                token = token_of(self, body)
+                if token:
+                    c = rw()
+                    c.execute("DELETE FROM app_session WHERE token=?", (token,))
+                    c.commit()
+                    c.close()
+                return self._send(200, {"success": True, "message": "已退出登录"})
+            if u.path == "/api/auth/change-password":
+                return self._send(200, do_change_password(body, self))
+        except ApiError as e:
+            return self._send(e.status, {"success": False, "error": {"code": e.code, "message": e.message}})
+        except Exception as e:  # noqa: BLE001
+            return self._send(500, {"success": False, "error": {"code": "INTERNAL", "message": repr(e)}})
+        return self._send(404, {"success": False, "error": {
+            "code": "NOT_FOUND", "message": f"没有这个接口：{u.path}"}})
 
 
 def main():
@@ -527,7 +707,9 @@ def main():
     ensure_user_table(DB_PATH)
     srv = ThreadingHTTPServer((args.host, PORT), Handler)
     print(f"[server] 库 {DB_PATH}（{DB_PATH.stat().st_size / 1024 / 1024:.0f} MB）")
-    print(f"[server] 监听 http://{args.host}:{PORT}  共 {len(ROUTES)} 个接口")
+    print(f"[server] 监听 http://{args.host}:{PORT}  {len(ROUTES)} 个数据接口 + 4 个认证接口")
+    if WEB_DIR.exists():
+        print(f"[server] Web 版：http://127.0.0.1:{PORT}/  （{WEB_DIR}）")
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

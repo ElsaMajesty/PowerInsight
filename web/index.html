@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>PowerInsight · 陕西电力市场监测</title>
+<meta name="description" content="PowerInsight：陕西电力市场机组分布、现货电价、供需平衡与电价预测（本地数据库版）" />
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<!-- 登录 -->
+<section id="authScreen" class="auth">
+  <div class="auth-card">
+    <div class="auth-logo">⚡</div>
+    <h1>PowerInsight</h1>
+    <p class="auth-sub">陕西电力市场 · 监测与价格预测</p>
+
+    <div class="auth-tabs" role="tablist">
+      <button class="auth-tab is-on" data-mode="login" role="tab">登录</button>
+      <button class="auth-tab" data-mode="register" role="tab">注册</button>
+    </div>
+
+    <form id="authForm" autocomplete="on">
+      <label class="field">
+        <span>账号</span>
+        <input id="username" name="username" value="admin" autocapitalize="none" spellcheck="false" required />
+      </label>
+      <label class="field" id="displayRow" hidden>
+        <span>显示名</span>
+        <input id="displayName" name="displayName" placeholder="答辩时显示的名字" maxlength="20" />
+      </label>
+      <label class="field">
+        <span>密码</span>
+        <input id="password" name="password" type="password" required />
+      </label>
+      <p id="authError" class="auth-error" hidden></p>
+      <button id="authSubmit" class="btn-primary" type="submit">登 录</button>
+    </form>
+
+    <p class="auth-hint">本地库 2020-01-01 ~ 2026-12-31 · 数据服务 <span id="hostHint"></span></p>
+  </div>
+</section>
+
+<!-- 主应用 -->
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand">⚡ <b>PowerInsight</b><span class="brand-sub">陕西电力市场</span></div>
+    <div class="tools">
+      <div class="date-wrap">
+        <button id="btnLatest" class="ghost" title="跳到库里最新一天">最新</button>
+        <input id="dateInput" type="date" />
+      </div>
+      <div class="user-menu">
+        <button id="userBtn" class="ghost"><span id="userName">—</span> ▾</button>
+        <div id="userPop" class="pop" hidden>
+          <button id="btnChangePwd">修改密码</button>
+          <button id="btnLogout">退出登录</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab is-on" data-view="map">地图</button>
+    <button class="tab" data-view="price">电价</button>
+    <button class="tab" data-view="supply">供需</button>
+    <button class="tab" data-view="forecast">预测</button>
+  </nav>
+
+  <main id="view" class="view"></main>
+  <footer class="foot">
+    <span>数据：datasets_四类（2020–2026，日频）</span>
+    <span id="dbInfo"></span>
+    <span id="ver" class="ver"></span>
+  </footer>
+</div>
+
+<!-- 修改密码 -->
+<div id="pwdModal" class="modal" hidden>
+  <div class="modal-card">
+    <h3>修改密码</h3>
+    <label class="field"><span>原密码</span><input id="oldPwd" type="password" /></label>
+    <label class="field"><span>新密码（至少 8 位）</span><input id="newPwd" type="password" /></label>
+    <p id="pwdError" class="auth-error" hidden></p>
+    <div class="modal-actions">
+      <button class="ghost" id="pwdCancel">取消</button>
+      <button class="btn-primary" id="pwdSave">保存</button>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip" class="tooltip" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>

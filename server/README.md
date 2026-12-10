@@ -13,7 +13,8 @@ python3 server/app.py
 python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host 0.0.0.0
 ```
 
-环境变量：`PI_DB`（库路径）、`PI_PORT`（端口）、`PI_ADMIN_PASSWORD`（初始管理员密码）。
+环境变量：`PI_DB`（库路径）、`PI_PORT`（端口）、`PI_ADMIN_PASSWORD`（初始管理员密码）、
+`PI_ALLOW_REGISTER`（默认 `1`，设 `0` 关掉注册）。
 
 启动时若 `app_user` 表为空，会建默认账号：
 
@@ -21,7 +22,7 @@ python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host
 - 密码取自 `PI_ADMIN_PASSWORD`，缺省用项目约定的默认密码（见 `docs/13-本地数据库与合体App.md`）
 - 口令用 `pbkdf2-sha256`（20 万轮 + 随机 salt）存储，不存明文
 
-## 接口一览（21 个 GET + 1 个 POST）
+## 接口一览（21 个数据 GET + 4 个认证 POST + 静态托管）
 
 | 接口 | 参数 | 内容 |
 | --- | --- | --- |
@@ -46,7 +47,12 @@ python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host
 | `GET /api/month/supply` | — | 84 个月供需月报 |
 | `GET /api/month/node` | `month` | 节点月度电价与阻塞统计 |
 | `GET /api/month/coal` | `month` | 煤价指数、港口库存、电厂可用天数 |
-| `POST /api/auth/login` | `{username,password}` | 返回 `token`、`expiresAt`、`user` |
+| `POST /api/auth/login` | `{username,password}` | 返回 `token`（7 天）、`expiresAt`、`user{username,displayName,role}` |
+| `POST /api/auth/register` | `{username,password,displayName?}` | 201 建号并直接发 token；账号 3~20 位 `[A-Za-z0-9_]`、密码 ≥8 位、显示名 ≤20 字；重名 409 `USER_EXISTS` |
+| `POST /api/auth/change-password` | `{username,oldPassword,newPassword}` | 校验旧密码 → 换 salt → 清掉该用户全部旧 token → 发新 token |
+| `POST /api/auth/logout` | `Bearer token` | 删掉本次会话 |
+| `GET /api/auth/me` | `Bearer token` | 校验登录态，返回 `user` 与过期时间 |
+| `GET /`、`/app.js`、`/styles.css` … | — | 托管 `web/`（Web release 版），未命中的 `/api/*` 返回 404 JSON |
 
 统一返回格式：
 
@@ -55,16 +61,19 @@ python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host
 { "success": false, "error": { "code": "NO_DATA", "message": "库里没有 2026-12-02 这一天" } }
 ```
 
-错误码：`NO_DATA`(404)、`INVALID_PARAM`(400)、`AUTH_FAILED`(401)、`NOT_FOUND`(404)、`INTERNAL`(500)。
+错误码：`NO_DATA`(404)、`INVALID_PARAM`(400)、`AUTH_FAILED`(401)、`AUTH_REQUIRED`(401)、
+`USER_EXISTS`(409)、`ACCOUNT_DISABLED`(403)、`NOT_FOUND`(404)、`INTERNAL`(500)。
 
 ## 实现要点
 
-- 只读连接 `file:...?mode=ro`，服务本身不会写坏库；只有建 `app_user` 时才短暂用可写连接
+- 数据查询走只读连接 `file:...?mode=ro`；只有认证写操作（建号/改密/登出）才短暂开可写连接
+- 登录态落 `app_session` 表（token + 过期时间），**重启服务不掉线**；token 只在 `Authorization: Bearer` 里传
+- `app_user` 表在字段缺失时自动 `ALTER TABLE` 补 `role` / `status`，老库不用手工迁移
 - 所有 SQL 走参数绑定，不拼接用户输入
 - 单进程 `ThreadingHTTPServer`，局域网够用；App 侧有 8 秒超时与中文错误映射
 
 ## 自检
 
 ```bash
-bash scripts/api_smoke.sh      # 21 个接口 + 登录 + 错误日期，逐条打印状态码
+bash scripts/api_smoke.sh      # 21 个数据接口 + 登录/错密码 + 错误日期，26 项全过
 ```
