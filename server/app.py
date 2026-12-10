@@ -27,6 +27,14 @@ HOME = Path.home()
 DB_PATH = Path(os.environ.get("PI_DB", HOME / "PowerInsightData" / "powerinsight.db"))
 PORT = int(os.environ.get("PI_PORT", "1881"))
 TOKEN_TTL = 7 * 24 * 3600
+ADMIN_USER = os.environ.get("PI_ADMIN_USER", "张宝琦")
+
+
+def canon_user(name):
+    """`admin` 是历史别名，统一映射到正式管理员名。"""
+    name = (name or "").strip()
+    return ADMIN_USER if name == "admin" else name
+
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 MIME = {
     ".html": "text/html; charset=utf-8",
@@ -108,16 +116,23 @@ def ensure_user_table(path):
     if not row:
         salt = secrets.token_hex(8)
         pwd = os.environ.get("PI_ADMIN_PASSWORD", "Frozen ELSA 122159")
+        admin_name = ADMIN_USER
         h = hashlib.pbkdf2_hmac("sha256", pwd.encode(), salt.encode(), 200_000).hex()
         c.execute("""INSERT INTO app_user
                      (username, salt, pwd_hash, display_name, created_at, last_login, role, status)
                      VALUES (?,?,?,?,?,?,?,?)""",
-                  ("admin", salt, h, "张宝琦", datetime.now().isoformat(timespec="seconds"),
+                  (admin_name, salt, h, "张宝琦", datetime.now().isoformat(timespec="seconds"),
                    None, "admin", "active"))
-        print("[server] 已建默认账号 admin（密码见 PI_ADMIN_PASSWORD 或内置默认）")
+        print(f"[server] 已建默认账号 {admin_name}（密码见 PI_ADMIN_PASSWORD 或内置默认）")
     else:
-        # 老库补 role：第一个账号视为管理员
-        c.execute("UPDATE app_user SET role='admin' WHERE username='admin' AND (role IS NULL OR role='')")
+        # 老库把 admin 迁成正式管理员名（会话表一起改，登录态不丢）
+        has_cn = c.execute("SELECT COUNT(*) FROM app_user WHERE username=?",
+                           ("张宝琦",)).fetchone()[0]
+        if has_cn == 0 and c.execute("SELECT COUNT(*) FROM app_user WHERE username='admin'").fetchone()[0]:
+            c.execute("UPDATE app_user SET username=? WHERE username='admin'", ("张宝琦",))
+            c.execute("UPDATE app_session SET username=? WHERE username='admin'", ("张宝琦",))
+        c.execute("UPDATE app_user SET role='admin', status='active', display_name='张宝琦'"
+                  " WHERE username IN ('张宝琦','admin')")
     c.commit()
     c.close()
 
@@ -175,7 +190,7 @@ def check_register(body):
 
 
 def do_login(body):
-    username = (body.get("username") or "").strip()
+    username = canon_user(body.get("username"))
     password = body.get("password") or ""
     c = rw()
     row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()

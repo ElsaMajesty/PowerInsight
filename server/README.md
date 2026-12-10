@@ -18,7 +18,7 @@ python3 server/app.py --db ~/PowerInsightData/powerinsight.db --port 1881 --host
 
 启动时若 `app_user` 表为空，会建默认账号：
 
-- 账号 `admin`，显示名 `张宝琦`
+- 账号 `张宝琦`（`admin` 作为历史别名同样能登录），显示名 `张宝琦`
 - 密码取自 `PI_ADMIN_PASSWORD`，缺省用项目约定的默认密码（见 `docs/13-本地数据库与合体App.md`）
 - 口令用 `pbkdf2-sha256`（20 万轮 + 随机 salt）存储，不存明文
 

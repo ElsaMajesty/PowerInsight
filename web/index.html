@@ -24,7 +24,7 @@
     <form id="authForm" autocomplete="on">
       <label class="field">
         <span>账号</span>
-        <input id="username" name="username" value="admin" autocapitalize="none" spellcheck="false" required />
+        <input id="username" name="username" value="张宝琦" autocapitalize="none" spellcheck="false" required />
       </label>
       <label class="field" id="displayRow" hidden>
         <span>显示名</span>
@@ -91,6 +91,27 @@
 </div>
 
 <div id="tooltip" class="tooltip" hidden></div>
+
+<!-- 直接双击 index.html（file://）时的引导：浏览器里这些接口一律跑不通 -->
+<div id="bootHint" class="boot" hidden>
+  <div class="boot-card">
+    <div class="boot-logo">⚡</div>
+    <h2>这个页面需要先启动本地数据服务</h2>
+    <p>你现在是双击打开的文件（<code>file://</code>），浏览器不允许它访问本地接口，所以页面是空白的。</p>
+    <ol>
+      <li>在仓库目录双击 <b>启动.command</b>（或在终端执行 <code>python3 server/app.py</code>）</li>
+      <li>等终端出现 <code>Web 入口 http://127.0.0.1:1881</code></li>
+      <li>浏览器打开 <b>http://127.0.0.1:1881</b></li>
+    </ol>
+    <p class="boot-tip">账号 <b>张宝琦</b> · 密码 <b>Frozen ELSA 122159</b></p>
+  </div>
+</div>
+<script>
+  if (location.protocol === 'file:') {
+    document.getElementById('authScreen').hidden = true;
+    document.getElementById('bootHint').hidden = false;
+  }
+</script>
 <script src="app.js"></script>
 </body>
 </html>

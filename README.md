@@ -95,7 +95,7 @@ npm start          # 扫码 / 按 i 进 iOS 模拟器 / 按 a 进 Android 模拟
 npm run check      # 纯语法自检，不装依赖也能跑
 ```
 
-登录账号 `admin`，密码见 `docs/13-本地数据库与合体App.md`（服务端存 pbkdf2 哈希）；
+登录账号 `张宝琦`，密码见 `docs/13-本地数据库与合体App.md`（服务端存 pbkdf2 哈希，`admin` 作历史别名仍可用）；
 登录页也能自己注册新账号（默认权限 viewer，`PI_ALLOW_REGISTER=0` 可关）。
 
 数据页直接读 1881 的本地库；设备页走 1880 的 Node-RED，`USE_MOCK = true` 时可用内置 mock 演示。

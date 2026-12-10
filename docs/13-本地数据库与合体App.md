@@ -63,7 +63,7 @@ npm --prefix cpd run check       # App 层语法自检
 | `POST /api/auth/logout` | 退出 | 删掉本次 token |
 | `GET /api/auth/me` | 当前用户 | 带 `Authorization: Bearer <token>` 校验登录态 |
 
-- 默认账号 `admin`（显示名 张宝琦、角色 admin），密码取 `PI_ADMIN_PASSWORD`，缺省是项目约定的演示口令
+- 默认账号 `张宝琦`（显示名同上、角色 admin），密码取 `PI_ADMIN_PASSWORD`，缺省是项目约定的演示口令；`PI_ADMIN_USER` 可改账号名，`admin` 作为历史别名统一映射到它
 - 口令存 `pbkdf2-sha256`（20 万轮 + salt），不存明文；`app_user` 有 `role` / `status`，`status` 非 `active` 直接 403
 - token 落 `app_session` 表，**服务重启后仍然有效**；Web 端存 `localStorage`，App 端只放内存
 - 退出登录：Web 在右上角用户菜单；App 在「设备」页右上角
@@ -114,6 +114,6 @@ python3 etl/build_db.py --prune             # 给已经建好的老库做同样�
 | 现象 | 原因 / 处理 |
 | --- | --- |
 | App 一直"连不上后端" | 数据服务没起，或手机与电脑不在同一 Wi-Fi，或 1881 被防火墙挡 |
-| 登录提示"账号或密码不正确" | 账号不存在或密码错；忘记密码直接删 `app_user` 表重启服务，会按 `PI_ADMIN_PASSWORD` 重建 admin |
+| 登录提示"账号或密码不正确" | 账号不存在或密码错；忘记密码直接删 `app_user` 表重启服务，会按 `PI_ADMIN_PASSWORD` 重建管理员 |
 | 某天一片空白 | 该日期库里没有（`NO_DATA`）。日期选择器里灰掉的日期就是没有数据 |
 | 设备页连不上 | Node-RED 没起（1880）；数据页不受影响 |

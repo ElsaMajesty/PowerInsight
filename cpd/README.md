@@ -29,7 +29,7 @@ export const USE_MOCK = false;
 
 安卓模拟器把 IP 换成 `10.0.2.2`，iOS 模拟器用 `127.0.0.1`。
 
-登录账号 `admin`，密码由 `server/app.py` 首次建号时写入（`PI_ADMIN_PASSWORD` 可覆盖）；登录页可切到「注册」自助建号，密码可在「设备 → 账户与安全」里改。
+登录账号 `张宝琦`（`admin` 为别名），密码由 `server/app.py` 首次建号时写入（`PI_ADMIN_PASSWORD` 可覆盖）；登录页可切到「注册」自助建号，密码可在「设备 → 账户与安全」里改。
 数据服务与登录细节见 `docs/13-本地数据库与合体App.md`。
 
 三种运行方式的地址差异（真机 / 安卓模拟器 / iOS 模拟器）、Expo Go 版本对应关系，见 `docs/12-App运行与真机调试.md`。
