@@ -1,20 +1,21 @@
-# flows
+# ctcp/flows/
 
-`powerinsight-flows.json` 是可直接导入的 Node-RED 流程（含六个接口 + 初始化节点）。
+Exported Node-RED flows.
 
-## 导入方式
+## `powerinsight-flows.json`
 
-Node-RED 界面右上菜单 → Import → 粘贴/选择本文件 → Deploy。
+One deployable flow set containing:
 
-## 修改流程
+1. **HTTP in** nodes for the eight endpoints, each wired to a function node that usually just shapes the payload
+2. **snapshot readers** — `file in` on `PI_SNAPSHOT_DIR` for `map_nodes.json`, `price_series.json`, `supply_overview.json`, `price_forecast.json`
+3. **device state** — read and written in `flow` context (`device` object), mutated only by `/api/device/command`
+4. **command log** — a bounded array in flow context, newest first, 50 entries max
+5. **error branches** — `INVALID_COMMAND`, `INVALID_PARAM`, `DEVICE_OFFLINE`, `SOC_LIMIT`, `NO_DATA`
 
-1. 先在 Node-RED 界面里改，改完 Deploy 验证
-2. 菜单 → Export → Current flow → 下载 JSON
-3. 用下载的 JSON **覆盖本文件**，commit 一次
-4. 群里通知：flows 已更新，CPD 无需改代码（字段未变）
+## Import
 
-## 重要说明
+Menu → Import → select the file → **Deploy**. The flow set is self-contained; no extra nodes from the palette are required.
 
-- 本文件里的电价 / 预测 / 供需数据为**内置生成器**（不调 Python），保证演示不依赖外部文件。
-  接真实数据时，把对应 function 节点替换为 `file in` 读 `analytics` 导出的 JSON，字段保持不变。
-- 设备状态存在 **flow context**，需在 `settings.js` 配 `contextStorage: localfilesystem` 才能重启后不丢。
+## Export before committing
+
+Menu → Export → All flows → Download, then overwrite this file. Commit message should say what changed in the API.

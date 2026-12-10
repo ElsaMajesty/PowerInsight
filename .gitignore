@@ -19,20 +19,31 @@ venv/
 env/
 
 # ---- 数据（体积大，走群内快照，不入库）----
+# 本地 SQLite 库默认建在 ~/PowerInsightData/，任何位置的 .db 都不入库
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
 data/raw/
 data/processed/
 data/snapshot/
 
-# ---- 模型产物 ----
-model/*.pkl
-model/*.joblib
-model/checkpoints/
-model/runs/
+# ---- 模型产物（分析层在 analytics/ 下）----
+analytics/model/*.pkl
+analytics/model/*.joblib
+analytics/model/checkpoints/
+analytics/model/runs/
 
 # ---- 输出与缓存 ----
+analytics/output/
 output/
 .streamlit/
 .cache/
+
+# ---- 构建产物（Expo prebuild / 原生工程）----
+cpd/android/
+cpd/ios/
+*.keystore
 
 # ---- 编辑器 ----
 .idea/
@@ -45,3 +56,5 @@ output/
 .env
 .env.*
 secrets.toml
+cpd/.expo/
+cpd/web-build/

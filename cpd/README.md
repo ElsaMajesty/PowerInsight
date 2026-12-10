@@ -1,54 +1,56 @@
-# CPD · React Native App
+# cpd/ · React Native app (Expo)
 
-用户唯一操作终端。五个 Tab：地图 / 电价 / 供需 / 预测 / 设备。前四个只读，设备页是唯一会发 POST 的页面。
+The CPD layer: an Expo / React Native client with a login screen and four business tabs (map, price, supply, forecast) plus a device control page.
 
-## 目录
-
-```
-cpd/
-├── App.js                  底部导航（5 个 Tab）
-├── package.json
-└── src/
-    ├── api/
-    │   ├── client.js        fetch 封装，USE_MOCK 开关在这里
-    │   └── endpoints.js     9 个接口函数，与 docs/01-数据契约.md 一一对应
-    ├── components/
-    │   └── LineChart.js     react-native-svg 手绘折线，没有图表库
-    ├── mock/                9 份样例 JSON，离线开发用
-    ├── screens/
-    │   ├── MapScreen.js     节点电价 + 机组开机概况
-    │   ├── PriceScreen.js   96 点现货曲线 + 当日峰谷
-    │   ├── SupplyScreen.js  六条供需曲线 + 峰谷/负荷率/新能源占比
-    │   ├── ForecastScreen.js 未来 4 天预测 + 区间
-    │   └── DeviceScreen.js  储能设备状态 + 四种指令
-    └── theme.js             颜色与圆角，页面不写死色值
-```
-
-## 跑起来
+## Run it
 
 ```bash
-cd cpd
 npm install
-npx expo start
+npm start          # Expo dev server, scan with Expo Go
+npm run android    # Android emulator (host reachable at 10.0.2.2)
+npm run ios        # iOS simulator (127.0.0.1)
+npm run check      # syntax check of every source file
 ```
 
-默认 `USE_MOCK = true`，不连后端也能跑通全部页面。
+## Configuration
 
-联调时改 `src/api/client.js` 里的 `BASE_URL` 为电脑局域网地址（如 `http://192.168.1.20:1880`），关闭 `USE_MOCK`。手机和电脑必须在同一个 Wi-Fi 下，电脑设为专用网络，否则访问不到 1880 端口。
+`src/config.js`
 
-## 页面与数据对应
+| Key | Meaning |
+| --- | --- |
+| `API_BASE_URL` | auth and data base, e.g. `http://10.179.44.13:1881`; Android emulator uses `http://10.0.2.2:1881` |
+| `DATA_API_BASE_URL` | read-only data service, same host and port as above |
+| `USE_MOCK` | `true` serves `src/mock/*.json` instead of the local service |
+| `USE_DEVICE_MOCK` | the storage device has no Python backend, so it always runs the on-device state machine |
+| `REQUEST_TIMEOUT` | request timeout in ms |
 
-| Tab | 接口 | 数据来源 |
-| --- | --- | --- |
-| 地图 | `GET /api/map/nodes` | 01_地图 / 06_节点电价分布 |
-| 电价 | `GET /api/price/series` | 02_实时电价 / 01_现货出清 |
-| 供需 | `GET /api/supply/overview` | 03_供需 / 01_供需平衡 |
-| 预测 | `GET /api/price/forecast` | 04_预测 / 01_电价预测 |
-| 设备 | `GET /api/device/status`、`POST /api/device/command` | pi-core flow 内部状态 |
+Keep `USE_MOCK = false` for real data. Start the data service first:
+`python3 server/app.py` in the repository root, then `curl http://<lan-ip>:1881/api/health`.
 
-## 约定
+### See it on a phone
 
-1. 页面不直接 `fetch`，只调用 `src/api/endpoints.js` 里的函数。
-2. 字段名以 `docs/01-数据契约.md` 为准，不许在页面里改名或加默认值掩盖缺失。
-3. `mock/` 里的 JSON 是真实导出脚本跑出来的样例，改造后要同步更新，避免 mock 与后端返回结构漂移。
-4. 新增页面先加 mock，再写 UI，最后切真实接口，顺序不要倒。
+1. Phone and computer on the same Wi-Fi.
+2. `python3 server/app.py` in the repo root (port 1881).
+3. `cd cpd && npx expo start --lan`.
+4. Install Expo Go on the phone, scan the QR code, sign in with `张宝琦 / Frozen ELSA 122159`.
+5. If the LAN IP changes, edit `API_BASE_URL` and `DATA_API_BASE_URL` and restart the dev server.
+
+The screen is a light theme: drifting light orbs behind a glass card on the login page, then the
+four data tabs, with every chart drawn by `react-native-svg` instead of a chart library.
+
+## Structure
+
+| Path | Content |
+| --- | --- |
+| `src/api/` | request layer, one module per endpoint group, error normalisation |
+| `src/components/` | chart, card, table, loading overlay, error banner |
+| `src/screens/` | login, map, price, supply, forecast, device |
+| `src/context/` | auth and app state; reads `/api/health` at startup and exposes `snapshotDate` |
+| `src/mock/` | mock payloads identical to the contract |
+| `src/theme.js` | colours, spacing, type scale |
+
+## Rules
+
+- JavaScript only, no TypeScript
+- navigation and the request layer are owned centrally; page work does not touch them
+- dependencies are fixed; ask before adding a package

@@ -1,47 +1,95 @@
 // 唯一网络出口（负责人：M1）
-// 契约定稿后，页面只调用这里，不直接写 fetch。
-// 联调时只改 BASE_URL 一处。
+// 契约：docs/01-Data-Contract.md（V1.1）
+//   成功：{ success: true, ... }
+//   失败：{ success: false, error: { code, message } } + 对应 HTTP 状态码
+// 页面只调用 endpoints.js，不直接 fetch。
 
-// 联调：改成你的电脑 IPv4，手机与电脑同一 Wi-Fi
-// 例：'http://192.168.1.12:1880'
-export const BASE_URL = 'http://192.168.1.12:1880';
+import { API_BASE_URL, REQUEST_TIMEOUT, USE_MOCK } from '../config';
 
-// true = 用本地 mock（W7 联调时改 false）
-export const USE_MOCK = true;
-
-const TIMEOUT = 8000;
-
-async function request(path, options = {}) {
-  const url = `${BASE_URL}${path}`;
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT);
-  try {
-    const res = await fetch(url, { ...options, signal: controller.signal });
-    const json = await res.json();
-    if (!res.ok || json.result === 'error') {
-      const err = new Error(json.message || `HTTP ${res.status}`);
-      err.code = json.code || 'HTTP_ERROR';
-      throw err;
-    }
-    return json;
-  } finally {
-    clearTimeout(timer);
+export class ApiError extends Error {
+  constructor(code, message, status) {
+    super(message);
+    this.name = 'ApiError';
+    this.code = code || 'UNKNOWN';
+    this.status = status || 0;
   }
 }
 
-export function get(path, query) {
-  const qs = query
-    ? `?${Object.entries(query)
-        .map(([k, v]) => `${k}=${encodeURIComponent(v)}`)
-        .join('&')}`
-    : '';
-  return request(`${path}${qs}`);
+// Error code -> message plus the action that fixes it.
+const ERROR_TEXT = {
+  NO_DATA: { text: 'No snapshot for that date', hint: 'Pick another date, or re-export the snapshot.' },
+  INVALID_COMMAND: { text: 'Unknown command', hint: 'Only setPower / setMode / setThresholds / chargeInLowPrice are supported.' },
+  INVALID_PAYLOAD: { text: 'Illegal command parameter', hint: 'Check the value against the contract.' },
+  INVALID_PARAM: { text: 'Illegal query parameter', hint: 'points accepts 24 or 96 only; date must be YYYY-MM-DD.' },
+  DEVICE_OFFLINE: { text: 'Device is off', hint: 'Power on first (setPower on), then switch mode.' },
+  SOC_LIMIT: { text: 'SOC limit reached', hint: 'Battery full or empty, cannot charge or discharge further.' },
+  INTERNAL: { text: 'Backend error', hint: 'Snapshot missing or unparsable, check PI_SNAPSHOT_DIR.' },
+  TIMEOUT: { text: 'Request timeout', hint: 'The backend may be down, or the phone and computer are on different Wi-Fi networks.' },
+  NETWORK: { text: 'Cannot reach the backend', hint: 'Check that API_BASE_URL is the computer LAN IP and that port 1881 is open.' },
+  HTTP_ERROR: { text: 'HTTP request failed', hint: 'Check the backend log for the status code.' },
+  UNKNOWN: { text: 'Unknown error', hint: '' },
+};
+
+export function describeError(error) {
+  const code = (error && error.code) || 'UNKNOWN';
+  const preset = ERROR_TEXT[code] || ERROR_TEXT.UNKNOWN;
+  return {
+    code,
+    text: preset.text,
+    hint: preset.hint,
+    detail: (error && error.message) || '',
+    status: (error && error.status) || 0,
+  };
 }
 
-export function post(path, body) {
-  return request(path, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  });
+function buildQuery(query) {
+  if (!query) return '';
+  const parts = Object.entries(query)
+    .filter(([, v]) => v !== undefined && v !== null && v !== '')
+    .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`);
+  return parts.length ? `?${parts.join('&')}` : '';
 }
+
+// 所有请求的唯一入口
+export async function request(path, { method = 'GET', query, body } = {}) {
+  const url = `${API_BASE_URL}${path}${buildQuery(query)}`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+
+  let res;
+  let raw;
+  try {
+    res = await fetch(url, {
+      method,
+      signal: controller.signal,
+      headers: body ? { 'Content-Type': 'application/json' } : undefined,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    raw = await res.text();
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new ApiError('TIMEOUT', `Request timed out (${REQUEST_TIMEOUT}ms)`, 0);
+    throw new ApiError('NETWORK', (e && e.message) || 'Network unreachable', 0);
+  } finally {
+    clearTimeout(timer);
+  }
+
+  let json = null;
+  try {
+    json = raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    throw new ApiError('HTTP_ERROR', `Response is not valid JSON (HTTP ${res.status})`, res.status);
+  }
+
+  if (!res.ok || (json && json.success === false)) {
+    const err = (json && json.error) || {};
+    throw new ApiError(err.code || 'HTTP_ERROR', err.message || `HTTP ${res.status}`, res.status);
+  }
+
+  return json;
+}
+
+export const get = (path, query) => request(path, { query });
+
+export const post = (path, body) => request(path, { method: 'POST', body });
+
+export { API_BASE_URL, USE_MOCK };

@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>PowerInsight · Shaanxi Power Market Monitor</title>
+<meta name="description" content="PowerInsight: unit map, spot prices, supply-demand balance and price forecasts for the Shaanxi power market (local database edition)" />
+<link rel="icon" href="favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+<!-- Sign in -->
+<section id="authScreen" class="auth">
+  <div class="orb orb-a"></div>
+  <div class="orb orb-b"></div>
+  <div class="orb orb-c"></div>
+  <div class="auth-grid"></div>
+
+  <div class="auth-shell">
+    <aside class="auth-hero">
+      <span class="hero-badge"><i class="dot"></i> Live · Shaanxi power market</span>
+      <h2 class="hero-title">Read the market<br /><em>before the clock turns.</em></h2>
+      <p class="hero-lead">Node-level spot prices, supply and demand balance, congestion sections and a seven-day price forecast — all served from one local database.</p>
+
+      <div class="hero-chart">
+        <div class="hero-chart-head"><b>Day-ahead price · 96 points</b><span>CNY/MWh</span></div>
+        <svg viewBox="0 0 320 108" preserveAspectRatio="none" role="img" aria-label="Intraday price curve">
+          <defs>
+            <linearGradient id="sparkFill" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#4f8dff" stop-opacity=".28" />
+              <stop offset="100%" stop-color="#4f8dff" stop-opacity="0" />
+            </linearGradient>
+          </defs>
+          <path class="area" fill="url(#sparkFill)" d="M0,44 L10,38 L20,41 L30,33 L40,36 L50,30 L60,34 L70,28 L80,31 L90,26 L100,30 L110,73 L120,82 L130,78 L140,86 L150,80 L160,84 L170,79 L180,37 L190,28 L200,24 L210,20 L220,26 L230,23 L240,29 L250,26 L260,32 L270,30 L280,36 L290,33 L300,38 L310,35 L320,40 L320,108 L0,108 Z" />
+          <path class="spark" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M0,44 L10,38 L20,41 L30,33 L40,36 L50,30 L60,34 L70,28 L80,31 L90,26 L100,30 L110,73 L120,82 L130,78 L140,86 L150,80 L160,84 L170,79 L180,37 L190,28 L200,24 L210,20 L220,26 L230,23 L240,29 L250,26 L260,32 L270,30 L280,36 L290,33 L300,38 L310,35 L320,40" />
+          <circle class="marker" cx="210" cy="20" r="3.6" fill="#fff" stroke="#2563eb" stroke-width="2" />
+        </svg>
+      </div>
+
+      <div class="hero-stats">
+        <div class="hero-stat"><b>37</b><span>grid nodes</span></div>
+        <div class="hero-stat"><b>2,557</b><span>days of data</span></div>
+        <div class="hero-stat"><b>24</b><span>API endpoints</span></div>
+      </div>
+    </aside>
+
+  <div class="auth-card">
+    <div class="auth-logo">⚡</div>
+    <h1>Welcome back</h1>
+    <p class="auth-sub">Sign in to PowerInsight · Shaanxi power market monitor</p>
+
+    <div class="auth-tabs" role="tablist">
+      <button class="auth-tab is-on" data-mode="login" role="tab">Sign in</button>
+      <button class="auth-tab" data-mode="register" role="tab">Register</button>
+    </div>
+
+    <form id="authForm" autocomplete="on">
+      <label class="field">
+        <span>Username</span>
+        <input id="username" name="username" value="张宝琦" autocapitalize="none" spellcheck="false" required />
+      </label>
+      <label class="field" id="displayRow" hidden>
+        <span>Display name</span>
+        <input id="displayName" name="displayName" placeholder="Name shown in the app" maxlength="20" />
+      </label>
+      <label class="field">
+        <span>Password</span>
+        <input id="password" name="password" type="password" required />
+      </label>
+      <p id="authError" class="auth-error" hidden></p>
+      <button id="authSubmit" class="btn-primary" type="submit">Sign in</button>
+    </form>
+
+    <p class="auth-hint">Local database 2020-01-01 ~ 2026-12-31 · Data service <span id="hostHint"></span></p>
+  </div>
+  </div>
+</section>
+
+<!-- Main app -->
+<div id="app" hidden>
+  <header class="top">
+    <div class="brand">⚡ <b>PowerInsight</b><span class="brand-sub">Shaanxi Power Market</span></div>
+    <div class="tools">
+      <button id="btnExport" class="ghost" title="Export a Markdown daily report for the selected date">Daily report</button>
+      <div class="date-wrap">
+        <button id="btnLatest" class="ghost" title="Jump to the latest date in the database">Latest</button>
+        <input id="dateInput" type="date" />
+      </div>
+      <div class="user-menu">
+        <button id="userBtn" class="ghost"><span id="userName">—</span> ▾</button>
+        <div id="userPop" class="pop" hidden>
+          <button id="btnChangePwd">Change password</button>
+          <button id="btnLogout">Sign out</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <button class="tab is-on" data-view="map">Map</button>
+    <button class="tab" data-view="price">Prices</button>
+    <button class="tab" data-view="supply">Supply</button>
+    <button class="tab" data-view="forecast">Forecast</button>
+  </nav>
+
+  <main id="view" class="view"></main>
+  <footer class="foot">
+    <span>Data: 4 datasets (2020–2026, daily)</span>
+    <span id="dbInfo"></span>
+    <span id="ver" class="ver"></span>
+  </footer>
+</div>
+
+<!-- Change password -->
+<div id="pwdModal" class="modal" hidden>
+  <div class="modal-card">
+    <h3>Change password</h3>
+    <label class="field"><span>Current password</span><input id="oldPwd" type="password" /></label>
+    <label class="field"><span>New password (min 8 characters)</span><input id="newPwd" type="password" /></label>
+    <p id="pwdError" class="auth-error" hidden></p>
+    <div class="modal-actions">
+      <button class="ghost" id="pwdCancel">Cancel</button>
+      <button class="btn-primary" id="pwdSave">Save</button>
+    </div>
+  </div>
+</div>
+
+<div id="tooltip" class="tooltip" hidden></div>
+
+<!-- Shown when index.html is opened directly (file://): the browser cannot reach the local API -->
+<div id="bootHint" class="boot" hidden>
+  <div class="boot-card">
+    <div class="boot-logo">⚡</div>
+    <h2>Start the local data service first</h2>
+    <p>You opened this file directly (<code>file://</code>), so the browser is not allowed to call the local API and the page stays blank.</p>
+    <ol>
+      <li>In the repo folder, double-click <b>Start PowerInsight.command</b> (or run <code>python3 server/app.py</code> in a terminal)</li>
+      <li>Wait for <code>Web entry http://127.0.0.1:1881</code></li>
+      <li>Open <b>http://127.0.0.1:1881</b> in the browser</li>
+    </ol>
+    <p class="boot-tip">Account <b>张宝琦</b> · Password <b>Frozen ELSA 122159</b></p>
+  </div>
+</div>
+<script>
+  if (location.protocol === 'file:') {
+    document.getElementById('authScreen').hidden = true;
+    document.getElementById('bootHint').hidden = false;
+  }
+</script>
+<script src="app.js"></script>
+</body>
+</html>

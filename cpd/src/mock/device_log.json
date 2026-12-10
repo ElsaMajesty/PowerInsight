@@ -1,10 +1,10 @@
 {
-  "result": "ok",
+  "success": true,
   "total": 4,
   "logs": [
-    { "id": 4, "command": "setMode", "payload": { "mode": "auto" }, "source": "app", "timestamp": "2026-12-03T09:58:20+08:00" },
-    { "id": 3, "command": "setThresholds", "payload": { "chargeBelowPrice": 200, "dischargeAbovePrice": 500 }, "source": "app", "timestamp": "2026-12-03T09:55:02+08:00" },
-    { "id": 2, "command": "setPower", "payload": { "power": "on" }, "source": "app", "timestamp": "2026-12-03T09:50:41+08:00" },
-    { "id": 1, "command": "setMode", "payload": { "mode": "charge" }, "source": "app", "timestamp": "2026-12-03T09:48:10+08:00" }
+    { "time": "2026-12-03T09:58:20.118Z", "action": "setThresholds", "detail": "chargeBelowPrice=200, dischargeAbovePrice=500", "mode": "auto", "soc": 55 },
+    { "time": "2026-12-03T09:55:02.640Z", "action": "setMode", "detail": "auto", "mode": "auto", "soc": 54.2 },
+    { "time": "2026-12-03T09:51:44.005Z", "action": "setPower", "detail": "on", "mode": "idle", "soc": 53.8 },
+    { "time": "2026-12-03T09:47:31.772Z", "action": "chargeInLowPrice", "detail": "", "mode": "charge", "soc": 53.1 }
   ]
 }

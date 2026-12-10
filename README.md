@@ -1,138 +1,174 @@
 # PowerInsight
 
-面向陕西省电力市场的移动端互联产品。App 展示机组分布、实时电价、供需与电价预测，并远程控制一套模拟储能单元：低价时段充电、高价时段放电。
+A connected product for the Shaanxi electricity market. The app shows unit distribution, real-time prices, supply-demand balance and price forecasts, and remotely drives a simulated storage unit: charge when prices are low, discharge when they are high.
 
-课程：A Connected Product（CPD + CTCP 联合项目）。同一小组、同一套交付物，两门课共同评分。
+Course: *A Connected Product* (joint CPD + CTCP project). One team, one set of deliverables, graded by both courses.
 
-## 系统结构
+## Architecture
 
 ```
-React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulated Storage
-   (cpd/)                          (ctcp/)              3 kW / 10 kWh
-        ▲                              │
-        └──── GET 读状态 / POST 下发 ────┘
-                                       │
-                              数据由 data-platform/ 产出
-                              (采集 → 构造 → 特征 → 预测 → 导出)
+Expo App (cpd/)  /  Web App (web/)
+   ├── Sign-in → Map / Prices / Supply / Forecast ──►  data service server/app.py :1881  ──►  local SQLite
+   └────────────────── Device ──────────────────────►  Node-RED 4.1.15 :1880  ──►  Simulated Storage 3 kW / 10 kWh
+
+The local database is built once from the raw datasets by etl/build_db.py.
+All computation (crawl → build → features → forecast → export) lives in data-platform/ and modules/;
+the database only holds results.
 ```
 
-设备为软件模拟：全部状态保存在 Node-RED 的 flow context，不接开发板。通信只用 HTTP GET/POST。
+The data layer computes and persists, the service layer only reads, the app layer only displays. Nothing is recomputed in the browser, so on-screen figures always match the report definitions.
 
-## 产品问答（M1 四问）
+The device is pure software: all state lives in Node-RED flow context, no board is involved. Communication is HTTP GET/POST only.
 
-**1. 产品是什么、给谁用**
+## Product Q&A (M1 four questions)
 
-一个把陕西电力现货行情和储能调度放在同一块手机屏幕上的工具。目标用户是有储能或可调负荷的工商业用电户——他们关心两件事：现在电价多少、什么时候该充什么时候该放。
+**1. What it is, and who it is for**
 
-**2. 设备能做什么**
+A tool that puts Shaanxi spot-market prices and storage scheduling on the same phone screen. Target users are industrial and commercial consumers with storage or flexible load: they care about the current price and about when to charge and discharge.
 
-模拟储能单元：开关机、充/放/待机/自动四种模式、按电价阈值自动充放、SOC 与功率上报。额定 3 kW / 10 kWh，SOC 范围 0–100%。
+**2. What the device does**
 
-**3. App 展示什么**
+A simulated storage unit: power on/off, four modes (charge / discharge / idle / auto), automatic charging and discharging by price threshold, SOC and power reporting. Rated 3 kW / 10 kWh, SOC range 0-100%.
 
-机组分布与节点电价地图、96 点现货电价曲线（日前/实时）、供需平衡（负荷、风光水、竞价空间）、未来 1–30 天电价预测及区间、储能设备的 SOC/模式/功率/指令历史。
+**3. What the app shows**
 
-**4. App 能做什么**
+Unit distribution and nodal price map, 96-point spot price curves (day-ahead / real-time), supply-demand balance (load, wind / solar / hydro, clearing space), 1-30 day price forecasts with ranges, and the storage unit's SOC / mode / power / command history.
 
-下发四类控制指令（开关、模式、阈值、一键低价充电），并轮询刷新设备状态。所有控制走 POST，返回更新后的完整设备对象。
+**4. What the app can do**
 
-## 目录
+Send four kinds of control command (power, mode, threshold, one-tap cheap charging) and poll device state. Every control is a POST that returns the full updated device object.
+
+## Layout
 
 ```
 .
-├── cpd/                  React Native App（Expo）
-│   ├── App.js            底部导航：地图 / 电价 / 供需 / 预测 / 设备
+├── cpd/                  Expo app
+│   ├── App.js            auth gate + four tabs: Map / Prices / Supply / Forecast (device opens from the map header)
 │   └── src/
-│       ├── api/          client.js（BASE_URL、USE_MOCK）、endpoints.js
-│       ├── components/   自绘折线图、指标卡
-│       ├── mock/         与契约一致的静态数据
-│       └── screens/      五个页面
-├── ctcp/                 Node-RED 后端
-│   └── flows/            powerinsight-flows.json（设备与电价主流程）
-│                         pi-analytics-flows.json（地图/供需两个只读接口）
-├── data-platform/        数据侧公共能力
-│   ├── crawler/          灵狐平台采集（现货、供需、机组、预测、用电）
-│   ├── synth/            曲线形态与补数构造
-│   └── quality/          数据自洽审计
-├── modules/              四个业务板块，组内分工单位
-│   ├── 01-map/           机组分布、节点电价地图
-│   ├── 02-spot-price/    现货出清、价差、峰谷统计
-│   ├── 03-supply-demand/ 供需平衡、断面阻塞、气象、煤价、用电
-│   └── 04-forecast/      特征工程、模型训练、预测导出
-├── docs/                 契约、分工、里程碑、数据字典、答辩准备
-├── poster/               海报规格
-└── slides/               汇报 PPT 大纲
+│       ├── config.js     the only file you normally edit (device 1880 / data 1881 / USE_MOCK)
+│       ├── api/          dataClient.js + data.js (data service), client.js + endpoints.js (device), mockServer.js
+│       ├── components/   hand-drawn line chart, date picker, cards, tri-state widgets
+│       ├── context/      AuthContext (session), AppContext (database health + 2557-day date set)
+│       ├── hooks/        useApi (load / error / refresh / poll)
+│       ├── mock/         static payloads for the device endpoints
+│       └── screens/      sign-in, four views, device view
+├── ctcp/                 Node-RED backend
+│   └── flows/            make_flows.py (generator) + powerinsight-flows.json (device endpoints + state machine)
+├── data-platform/        shared data-side capability
+│   ├── crawler/          SpiritFox platform crawler (spot, supply, units, forecast, demand)
+│   ├── synth/            curve shapes and gap filling
+│   └── quality/          self-consistency audit
+├── modules/              four business modules, the unit of team division
+│   ├── 01-map/           unit distribution, nodal price map
+│   ├── 02-spot-price/    spot clearing, spreads, peak/valley statistics
+│   ├── 03-supply-demand/ supply balance, congestion, weather, coal, demand
+│   └── 04-forecast/      feature engineering, model training, forecast export
+├── etl/                  desktop data → local SQLite (schema.sql, build_db.py)
+├── server/               data service: stdlib http.server, 24 read-only endpoints + 4 auth endpoints, no dependencies
+├── web/                  web release: sign-in + four views, no dependencies, same-origin calls to 1881
+├── analytics/            optional analysis layer (not a course deliverable): Streamlit dashboard + LightGBM skeleton
+├── docs/                 contract, roles, milestones, data dictionary, defence notes
+├── poster/               poster spec
+└── slides/               deck outline
 ```
 
-数据文件不入库（单类就有几十万个小 JSON，几百 GB）。仓库只保留采集、构造、计算、预测的代码与字段说明，数据放在组内共享盘。
+Data files are not committed (a single category holds hundreds of thousands of small JSON files, hundreds of GB). The repo keeps only crawl, build, compute and forecast code plus field documentation; data lives on the shared drive.
 
-## 快速开始
+## Quick start
 
-App：
+Data layer (one-off; skip if already built):
+
+```bash
+python3 etl/build_db.py          # ~35 s, writes ~/PowerInsightData/powerinsight.db
+python3 server/app.py            # data service on http://0.0.0.0:1881
+bash scripts/api_smoke.sh        # 29 self-checks (data endpoints, auth, bad dates)
+bash scripts/release_web.sh      # packs dist/powerinsight-web-<version>.zip
+```
+
+Web app: open `http://127.0.0.1:1881/` after starting the service, or double-click `Start PowerInsight.command` (macOS), which builds the database if needed, starts the service and opens the browser.
+
+Expo app:
 
 ```bash
 cd cpd
 npm install
-npm start          # Expo Go 扫码，或按 i / a 进模拟器
+npm start          # scan the QR code, press i for the iOS simulator, a for the Android emulator
+npm run check      # syntax-only check, works without installing dependencies
 ```
 
-后端：
+Sign in as `张宝琦`; the password is documented in `docs/13-local-database-and-app.md` (the server stores a pbkdf2 hash; `admin` still works as a legacy alias). The sign-in screen can also register new accounts (viewer role by default; set `PI_ALLOW_REGISTER=0` to close registration).
+
+Data views read the local database on 1881; the device view talks to Node-RED on 1880, and `USE_MOCK = true` gives a built-in demo. For device testing point `API_BASE_URL` / `DATA_API_BASE_URL` at the computer's LAN IPv4. Address differences for the three runtime environments (real phone, Android Emulator, iOS simulator) are covered in `docs/12-app-runtime-and-device-debugging.md`.
+
+Backend:
 
 ```bash
 npx node-red@4.1.15
-# 浏览器打开 http://127.0.0.1:1880，菜单 → 导入 → 选 ctcp/flows/powerinsight-flows.json → Deploy
+# open http://127.0.0.1:1880, menu → Import → ctcp/flows/powerinsight-flows.json → Deploy
 curl http://127.0.0.1:1880/api/health
 ```
 
-地图、供需两个接口不涉及设备状态，单独放在 `ctcp/flows/pi-analytics-flows.json`，需要时一并导入。它们读的是导出快照，把 `PI_DATA_DIR` 指到 `map_nodes.json` / `supply_overview.json` 所在目录即可（默认 `/data/powerinsight`）。
+One flows file, two tabs (device state machine / data endpoints). The data endpoints read snapshots with `file in`; the snapshot directory is set by `PI_SNAPSHOT_DIR` (default `/data/powerinsight`).
 
-联调：手机与电脑连同一个 Wi-Fi，把 `cpd/src/api/client.js` 里的 `BASE_URL` 改成电脑的局域网 IPv4，`USE_MOCK` 改为 `false`。
+```bash
+PI_SNAPSHOT_DIR=/path/to/snapshot npx node-red@4.1.15
+```
 
-数据侧采集：
+Device testing: phone and computer on the same Wi-Fi, set `API_BASE_URL` in `cpd/src/config.js` to the computer's LAN IPv4 and `USE_MOCK` to `false`.
+
+Data-side crawling:
 
 ```bash
 cd data-platform
 pip install -r requirements.txt
-cp .env.example .env        # 填平台 token
+cp .env.example .env        # platform token
 python -m crawler.spot --start 2026-11-01 --end 2026-11-30
-python -m quality.audit --root /path/to/datasets_四类
+python -m quality.audit --root /path/to/datasets
 ```
 
-数据侧导出（把共享盘数据变成 App 能用的接口 JSON）：
+Data-side export (shared drive → payloads the app can consume):
 
 ```bash
-ROOT=/path/to/datasets_四类
-python modules/01-map/src/export_nodes.py           --date 2026-11-30 --root $ROOT/01_地图 --out map_nodes.json
-python modules/02-spot-price/src/export_price_series.py --date 2026-11-30 --root $ROOT/02_实时电价 --out price_series.json
-python modules/03-supply-demand/src/export_supply.py   --date 2026-11-30 --root $ROOT/03_供需 --out supply_overview.json
-python modules/03-supply-demand/src/export_summary.py  --date 2026-11-30 --supply-root $ROOT/03_供需 \
-       --price-root $ROOT/02_实时电价 --out summary.json
+ROOT=/path/to/datasets
+python modules/01-map/src/export_nodes.py           --date 2026-11-30 --root $ROOT/01_map --out map_nodes.json
+python modules/02-spot-price/src/export_price_series.py --date 2026-11-30 --root $ROOT/02_spot_price --out price_series.json
+python modules/03-supply-demand/src/export_supply.py   --date 2026-11-30 --root $ROOT/03_supply --out supply_overview.json
+python modules/03-supply-demand/src/export_summary.py  --date 2026-11-30 --supply-root $ROOT/03_supply \
+       --price-root $ROOT/02_spot_price --out summary.json
 ```
 
-预测链路（特征 → 训练 → 外推 → 导出），见 `modules/04-forecast/README.md`。
+> `summary.json` is a data-side statistics snapshot only. It is **not** part of the endpoint list and the app does not depend on it; the export exists for reporting and defence material.
 
-## 数据说明
+Forecast chain (features → training → extrapolation → export): see `modules/04-forecast/README.md`.
 
-- 来源：灵狐售电系统（business.spiritfox.cn）陕西省市场，接口按平台前端请求还原，采集脚本在 `data-platform/crawler/`。
-- 覆盖：2020-01-01 ~ 2026-12-31，日粒度 + 24/96 点。
-- 平台只提供未来 4 天的预测窗口，长周期数据由 `synth/` 按平台口径补齐，电价预测由 `modules/04-forecast/` 的模型生成。
-- 全部数据只用于课程联调与界面验证，不作为交易依据，也不对外分发。
-- 每个 JSON 顶层 `{code, msg, data, meta}`，`meta` 标注省份、板块、模块、单位、粒度、日期、数据性质。
+## Data layer notes
 
-字段与目录的完整说明见 `docs/03-数据字典.md`。
+- `etl/schema.sql` defines the tables; `etl/build_db.py` loads the raw datasets into SQLite. Training data and per-customer detail are not loaded (see `etl/README.md`).
+- `server/app.py` uses the standard library only and opens the database read-only (`mode=ro`); the endpoint list is in `server/README.md`.
+- Design trade-offs, view-to-endpoint mapping and FAQ: `docs/13-local-database-and-app.md`.
 
-## 协作约定
+## Data notes
 
-- 分支：`main` 只放可运行版本；每个人在 `feat/<板块>` 上开发，PR 合并。
-- 接口字段以 `docs/01-数据契约.md` 为准。改字段必须同时改契约、mock、flows 三处，并在群里说一声。
-- 提交信息用 `feat(cpd): ...` / `fix(ctcp): ...` / `docs: ...`。
-- 不提交：数据文件、`.env`、`node_modules/`、日志。
+- Source: SpiritFox retail platform (business.spiritfox.cn), Shaanxi market; requests were reconstructed from the platform frontend, crawlers live in `data-platform/crawler/`.
+- Coverage: 2020-01-01 to 2026-12-31, daily grain with 24/96 points per day.
+- The platform exposes only a 4-day forecast window; longer horizons are completed by `synth/` using the platform's own definitions, and price forecasts come from the models in `modules/04-forecast/`.
+- All data is used for course integration and UI validation only. It is not trading advice and is not distributed outside the team.
+- Every JSON payload is `{code, msg, data, meta}`, where `meta` carries province, domain, module, unit, grain, date and data nature.
 
-## 红线
+Full field and directory documentation: `docs/03-data-dictionary.md`.
 
-1. 通信只用 HTTP GET/POST，不引入 MQTT。
-2. Node-RED 固定 4.1.15，不用其他版本。
-3. App 必须既能读状态、也能下发指令，且不得用网页替代 App。
-4. 两侧 JSON 字段必须一致，改一处就要改三处。
-5. 最终交付：App 源码 + PPT + Poster + flows.json，缺一不可。
-6. 每个人都要能讲清全链路，不只自己那一段。
+## Team conventions
+
+- Branches: `main` holds runnable versions only; work on `feat/<module>` and merge through pull requests.
+- Field definitions follow `docs/01-data-contract.md`. A field change must update the contract, the mocks and the flows together, and be announced in the group chat.
+- Commit messages: `feat(cpd): ...` / `fix(ctcp): ...` / `docs: ...`.
+- Never commit: data files, `.env`, `node_modules/`, logs.
+
+## Hard rules
+
+1. HTTP GET/POST only, no MQTT.
+2. Node-RED pinned to 4.1.15.
+3. The app must both read state and send commands, and a web page may not replace the app.
+4. JSON fields must match on both sides; change one place and you change all three.
+5. Final deliverables: app source + deck + poster + flows.json, all required.
+6. Everyone must be able to explain the whole chain, not just their own slice.
