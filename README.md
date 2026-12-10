@@ -7,14 +7,16 @@
 ## 系统结构
 
 ```
-React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulated Storage
-   (cpd/)                          (ctcp/)              3 kW / 10 kWh
-        ▲                              │
-        └──── GET 读状态 / POST 下发 ────┘
-                                       │
-                              数据由 data-platform/ 产出
-                              (采集 → 构造 → 特征 → 预测 → 导出)
+Expo App (cpd/)
+   ├── 登录页 → 地图 / 电价 / 供需 / 预测 ──►  数据服务 server/app.py :1881  ──►  SQLite 本地库
+   └──────────────── 设备 ─────────────────►  Node-RED 4.1.15 :1880  ──►  Simulated Storage 3 kW / 10 kWh
+
+本地库由 etl/build_db.py 从桌面原始数据一次建成；
+运算代码（采集 → 构造 → 特征 → 预测 → 导出）在 data-platform/ 与 modules/，库只是结果。
 ```
+
+数据层负责"算好并落库"，服务层负责"只读查询"，App 层负责"展示"——
+App 端不做任何重算，保证界面数字与报告口径完全一致。
 
 设备为软件模拟：全部状态保存在 Node-RED 的 flow context，不接开发板。通信只用 HTTP GET/POST。
 
@@ -40,13 +42,13 @@ React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulate
 
 ```
 .
-├── cpd/                  React Native App（Expo）
-│   ├── App.js            底部导航：地图 / 电价 / 供需 / 预测 / 设备
+├── cpd/                  Expo App
+│   ├── App.js            登录门 + 底部导航：地图 / 电价 / 供需 / 预测 / 设备
 │   └── src/
-│       ├── config.js     唯一需要手改的配置（BASE_URL / USE_MOCK）
-│       ├── api/          client.js（超时与错误归一化）、endpoints.js（8 接口）、mockServer.js
+│       ├── config.js     唯一需要手改的配置（设备 1880 / 数据 1881 / USE_MOCK）
+│       ├── api/          dataClient.js + data.js（数据服务 21 接口）、client.js + endpoints.js（设备 8 接口）、mockServer.js
 │       ├── components/   自绘折线图、日期选择器、卡片、三态组件
-│       ├── context/      AppContext（health + snapshotDate）
+│       ├── context/      AuthContext（登录态）、AppContext（库健康 + 2557 天日期全集）
 │       ├── hooks/        useApi（加载/错误/刷新/轮询）
 │       ├── mock/         8 个接口的静态数据
 │       └── screens/      五个页面
@@ -61,6 +63,8 @@ React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulate
 │   ├── 02-spot-price/    现货出清、价差、峰谷统计
 │   ├── 03-supply-demand/ 供需平衡、断面阻塞、气象、煤价、用电
 │   └── 04-forecast/      特征工程、模型训练、预测导出
+├── etl/                  桌面数据 → 本地 SQLite（schema.sql 48 表 + build_db.py）
+├── server/               数据服务：标准库 http.server，21 个只读接口 + 登录，零依赖
 ├── analytics/            可选分析层（非课程交付物）：Streamlit 看板 + LightGBM 骨架
 ├── docs/                 契约、分工、里程碑、数据字典、答辩准备
 ├── poster/               海报规格
@@ -71,6 +75,14 @@ React Native App  ──HTTP/JSON──►  Node-RED 4.1.15  ──►  Simulate
 
 ## 快速开始
 
+数据层（一次性，已建过可跳过）：
+
+```bash
+python3 etl/build_db.py          # 约 35 秒，产出 ~/PowerInsightData/powerinsight.db（48 表 / 1220 万行 / 1.08 GB）
+python3 server/app.py            # 起数据服务 http://0.0.0.0:1881
+bash scripts/api_smoke.sh        # 21 接口 + 登录 + 错误日期自检
+```
+
 App：
 
 ```bash
@@ -80,8 +92,10 @@ npm start          # 扫码 / 按 i 进 iOS 模拟器 / 按 a 进 Android 模拟
 npm run check      # 纯语法自检，不装依赖也能跑
 ```
 
-默认是 mock 模式（`src/config.js` 里 `USE_MOCK = true`），没有后端也能演示全部交互。
-联调时把 `USE_MOCK` 改 `false`，`API_BASE_URL` 改成电脑的局域网 IPv4。
+登录账号 `admin`，密码见 `docs/13-本地数据库与合体App.md`（服务端存 pbkdf2 哈希）。
+
+数据页直接读 1881 的本地库；设备页走 1880 的 Node-RED，`USE_MOCK = true` 时可用内置 mock 演示。
+联调时把 `API_BASE_URL` / `DATA_API_BASE_URL` 改成电脑的局域网 IPv4。
 三种运行环境（真机 / Android Emulator / iOS 模拟器）的地址差异与 Expo Go 版本对应见
 `docs/12-App运行与真机调试.md`。
 
@@ -126,6 +140,13 @@ python modules/03-supply-demand/src/export_summary.py  --date 2026-11-30 --suppl
 > `summary.json` 只是数据侧统计快照，**不在 8 接口清单里**，App 不依赖它；导出仅用于报表与答辩引用。
 
 预测链路（特征 → 训练 → 外推 → 导出），见 `modules/04-forecast/README.md`。
+
+## 数据层说明
+
+- `etl/schema.sql` 48 张表，`etl/build_db.py` 把 `~/Desktop/分类数据/datasets_四类` 全量入库；
+  训练数据与单户明细不入库（详见 `etl/README.md`）
+- `server/app.py` 只用标准库，只读连接 `mode=ro`，21 个接口清单见 `server/README.md`
+- 设计取舍、界面与接口对应、常见问题见 `docs/13-本地数据库与合体App.md`
 
 ## 数据说明
 

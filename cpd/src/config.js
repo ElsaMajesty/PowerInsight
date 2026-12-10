@@ -7,6 +7,10 @@
 
 export const API_BASE_URL = 'http://192.168.1.12:1880';
 
+// 数据服务（server/app.py，读本地 SQLite）。默认端口 1881。
+// 手机真机填电脑局域网 IPv4；安卓模拟器 http://10.0.2.2:1881；iOS 模拟器 127.0.0.1。
+export const DATA_API_BASE_URL = 'http://192.168.1.12:1881';
+
 export const USE_MOCK = true;
 
 // 单次请求超时（毫秒）。局域网内后端响应通常在 5ms 以内，8 秒足够留出余量。

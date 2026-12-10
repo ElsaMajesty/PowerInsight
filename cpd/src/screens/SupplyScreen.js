@@ -1,149 +1,185 @@
-// 供需页（负责人：M2）—— 六条曲线 + 峰谷 / 负荷率 / 新能源占比
+// 供需页 —— 供需平衡曲线 + 出清空间 + 断面阻塞 + 气象 + 用电负荷
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-import { fetchSupplyOverview } from '../api/endpoints';
+import { StyleSheet, Text } from 'react-native';
+import { fetchCongestion, fetchLoad, fetchSupply, fetchWeather } from '../api/data';
 import useApi from '../hooks/useApi';
 import { useApp } from '../context/AppContext';
 import LineChart from '../components/LineChart';
 import Segmented from '../components/Segmented';
 import DateField from '../components/DateField';
-import HealthBanner from '../components/HealthBanner';
 import { Card, Row, Kpi, KpiRow } from '../components/Card';
 import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
 import { appConfig, seriesColors } from '../theme';
-import { num, percent } from '../utils/format';
+import { num } from '../utils/format';
 
-const { colors, radius, spacing, fontSize } = appConfig;
+const { colors, spacing, fontSize } = appConfig;
 
-const SERIES = [
-  { key: 'load', label: '负荷', color: seriesColors.load },
-  { key: 'wind', label: '风电', color: seriesColors.wind },
-  { key: 'solar', label: '光伏', color: seriesColors.solar },
-  { key: 'hydro', label: '水电', color: seriesColors.hydro },
-  { key: 'nonMarketFire', label: '非市场化火电', color: seriesColors.nonMarketFire },
-  { key: 'bidSpace', label: '竞价空间', color: seriesColors.bidSpace },
+const DATA_TYPE = [
+  { key: '日前', label: '日前' },
+  { key: '实时', label: '实时' },
 ];
 
-const POINT_OPTIONS = [
-  { key: 96, label: '96 点' },
-  { key: 24, label: '24 点' },
+const ELEMENTS = [
+  { key: 'temperature', label: '气温' },
+  { key: 'windSpeed', label: '风速' },
+  { key: 'irradiance', label: '辐照' },
+  { key: 'humidity', label: '湿度' },
+  { key: 'precipitationProb', label: '降水概率' },
 ];
 
-function timeLabels(points) {
-  const step = 1440 / points;
-  return Array.from({ length: points }, (_, i) => {
-    const total = Math.round(step * (i + 1));
-    if (total >= 1440) return '24:00';
-    const hh = `${Math.floor(total / 60)}`.padStart(2, '0');
-    const mm = `${total % 60}`.padStart(2, '0');
-    return `${hh}:${mm}`;
-  });
-}
+const SERIES_META = {
+  load: { label: '统调负荷', color: seriesColors.load },
+  wind: { label: '风电', color: seriesColors.wind },
+  solar: { label: '光伏', color: seriesColors.solar },
+  hydro: { label: '水电', color: seriesColors.hydro },
+  nonMarketFire: { label: '非市场化火电', color: seriesColors.nonMarketFire },
+};
 
 export default function SupplyScreen() {
-  const { snapshotDate, availableDates } = useApp();
-  const [date, setDate] = useState(snapshotDate);
-  const [points, setPoints] = useState(96);
-  const [active, setActive] = useState(['load']);
+  const { date, setDate, availableDates } = useApp();
+  const [dataType, setDataType] = useState('日前');
+  const [element, setElement] = useState('temperature');
 
-  const { data, error, refreshing, refresh, reload } = useApi(
-    () => fetchSupplyOverview(date, points),
-    [date, points],
+  const supply = useApi(() => fetchSupply(date, dataType, 96), [date, dataType]);
+  const congestion = useApi(() => fetchCongestion(date), [date]);
+  const weather = useApi(() => fetchWeather(date), [date]);
+  const load = useApi(() => fetchLoad(date), [date]);
+
+  const times = (supply.data && supply.data.times) || [];
+  const series = (supply.data && supply.data.series) || {};
+  const stats = (supply.data && supply.data.stats) || null;
+
+  const mainSeries = useMemo(
+    () =>
+      ['load', 'wind', 'solar', 'hydro', 'nonMarketFire']
+        .filter((k) => Array.isArray(series[k]))
+        .map((k) => ({
+          key: k,
+          label: SERIES_META[k].label,
+          color: SERIES_META[k].color,
+          data: series[k],
+        })),
+    [series],
   );
 
-  const chartSeries = useMemo(() => {
-    if (!data || !data.series) return [];
-    return SERIES.filter((s) => active.includes(s.key)).map((s) => ({
-      key: s.key,
-      label: s.label,
-      color: s.color,
-      data: data.series[s.key] || [],
-    }));
-  }, [data, active]);
+  const spaceSeries = useMemo(
+    () =>
+      Array.isArray(series.clearingSpace)
+        ? [{ key: 'space', label: '出清空间', color: seriesColors.bidSpace, data: series.clearingSpace }]
+        : [],
+    [series],
+  );
 
-  const labels = useMemo(() => (data ? timeLabels(data.points || points) : []), [data, points]);
+  const weatherRows = useMemo(() => {
+    const list = (weather.data && weather.data.cities) || [];
+    return list.filter((c) => c.element === element).sort((a, b) => b.avg_value - a.avg_value);
+  }, [weather.data, element]);
 
-  const toggle = (key) => {
-    setActive((prev) => {
-      if (prev.includes(key)) return prev.length === 1 ? prev : prev.filter((k) => k !== key);
-      return [...prev, key];
-    });
-  };
+  const loadDay = (load.data && load.data.day) || null;
+  const industries = (load.data && load.data.industries) || [];
 
-  if (!data) {
-    return error ? <ErrorState error={error} onRetry={reload} /> : <Loading text="正在读取供需曲线…" />;
+  if (!supply.data) {
+    return supply.error ? (
+      <ErrorState error={supply.error} onRetry={supply.reload} />
+    ) : (
+      <Loading text="正在读取供需平衡…" />
+    );
   }
 
-  const stats = data.stats || {};
-  const monthly = data.monthly;
-
   return (
-    <Screen onRefresh={refresh} refreshing={refreshing}>
+    <Screen onRefresh={supply.refresh} refreshing={supply.refreshing}>
       <PageHeader
         title="供需平衡"
-        subtitle={`${data.date} · ${data.points} 点 · 单位 ${data.unit}`}
+        subtitle={`${date} · ${supply.data.dataType} · ${supply.data.points} 点 · ${supply.data.unit}`}
         right={<DateField value={date} onChange={setDate} availableDates={availableDates} />}
       />
-      <HealthBanner />
 
-      {error ? (
+      {supply.error ? (
         <Banner tone="warn" title="刷新失败，显示的是上一次数据">
-          {error.message}
+          {supply.error.message}
         </Banner>
       ) : null}
 
-      <Segmented options={POINT_OPTIONS} value={points} onChange={setPoints} />
+      <Segmented options={DATA_TYPE} value={dataType} onChange={setDataType} />
 
-      <Card title="曲线对比" subtitle="可多选；负荷与竞价空间同屏时最能看出供需松紧">
-        <LineChart series={chartSeries} labels={labels} height={205} digits={0} zeroBased yUnit="MW" />
-        <View style={styles.chipRow}>
-          {SERIES.map((s) => {
-            const on = active.includes(s.key);
-            return (
-              <TouchableOpacity
-                key={s.key}
-                onPress={() => toggle(s.key)}
-                activeOpacity={0.8}
-                style={[styles.chip, on && { backgroundColor: s.color, borderColor: s.color }]}
-              >
-                <View style={[styles.dot, { backgroundColor: on ? colors.onPrimary : s.color }]} />
-                <Text style={[styles.chipText, on && { color: colors.onPrimary }]}>{s.label}</Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
+      <Card title="负荷与新能源出力" subtitle="单位 MW · 96 点">
+        <LineChart series={mainSeries} labels={times} height={210} digits={0} yUnit="MW" />
+        <Row label="统调负荷峰值" value={`${num(stats && stats.load_peak, 0)} MW`} valueColor={colors.bad} />
+        <Row label="统调负荷谷值" value={`${num(stats && stats.load_valley, 0)} MW`} valueColor={colors.good} />
+        <Row label="日均负荷" value={`${num(stats && stats.load_avg, 0)} MW`} />
+        <Row label="负荷率" value={`${num((stats && stats.load_rate) * 100, 1)} %`} />
+        <Row label="新能源占比" value={`${num(stats && stats.renew_share, 1)} %`} valueColor={colors.good} />
       </Card>
 
-      <Card title="当日供需指标">
-        <KpiRow>
-          <Kpi label="峰负荷" value={num(stats.loadPeak, 0)} unit="MW" />
-          <Kpi label="谷负荷" value={num(stats.loadValley, 0)} unit="MW" />
-        </KpiRow>
-        <KpiRow>
-          <Kpi label="负荷率" value={percent(stats.loadRate)} color={colors.accent} />
-          <Kpi label="新能源占比" value={percent((stats.renewShare || 0) / 100)} color={colors.good} />
-        </KpiRow>
-        <Row
-          label="峰谷差"
-          value={`${num((stats.loadPeak || 0) - (stats.loadValley || 0), 0)} MW`}
-        />
-        <Row
-          label="负荷率含义"
-          value={
-            stats.loadRate >= 0.9 ? '高，机组调节压力大' : stats.loadRate >= 0.8 ? '中，运行平稳' : '低，深调空间大'
-          }
-        />
+      <Card title="出清空间" subtitle="负荷 − 非市场化机组出力 − 新能源，即市场化机组可竞争空间">
+        <LineChart series={spaceSeries} labels={times} height={160} digits={0} yUnit="MW" />
+        <Row label="日均出清空间" value={`${num(stats && stats.space_avg, 0)} MW`} />
       </Card>
 
-      {monthly ? (
-        <Card title="当月同期参考">
-          <Row label="月度峰负荷" value={`${num(monthly.peakLoadMW, 0)} MW`} />
-          <Row label="月度谷负荷" value={`${num(monthly.valleyLoadMW, 0)} MW`} />
-          <Row label="新能源电量占比" value={`${num(monthly.renewShare, 2)} %`} />
-          <Row label="平均竞价空间" value={`${num(monthly.avgSpaceMW, 0)} MW`} />
-          <Text style={styles.note}>
-            竞价空间 ≈ 负荷 − 非市场化机组出力，是现货出清的核心供给盘子；空间越小，价格越容易被推高。
-          </Text>
+      {congestion.data ? (
+        <Card
+          title="断面阻塞"
+          subtitle={`${congestion.data.day.blocked_sections} 个断面受阻 · 受阻电量 ${num(
+            congestion.data.day.total_block_mwh,
+            1,
+          )} MWh`}
+        >
+          {congestion.data.sections.map((s) => (
+            <Row
+              key={s.section}
+              label={s.section}
+              value={`${s.block_count} 点 · ${num(s.block_mwh, 1)} MWh`}
+              valueColor={colors.warn}
+            />
+          ))}
+          <LineChart
+            series={[
+              {
+                key: 'spread',
+                label: '断面价差',
+                color: colors.bad,
+                data: congestion.data.curve.map((p) => p.spread),
+              },
+            ]}
+            labels={congestion.data.curve.map((p) => p.time)}
+            height={140}
+            digits={1}
+            zeroBased
+            yUnit="元/MWh"
+          />
+        </Card>
+      ) : null}
+
+      <Card title="气象" subtitle="10 个地市 · 日均值从高到低">
+        <Segmented options={ELEMENTS} value={element} onChange={setElement} />
+        {weatherRows.map((c) => (
+          <Row
+            key={c.city}
+            label={`${c.region} · ${c.city}`}
+            value={`均 ${num(c.avg_value, 1)} · ${num(c.min_value, 1)}~${num(c.max_value, 1)}`}
+          />
+        ))}
+        {!weatherRows.length ? <Text style={styles.empty}>该日期没有气象数据</Text> : null}
+      </Card>
+
+      {loadDay ? (
+        <Card
+          title="用电负荷预测偏差"
+          subtitle={`${loadDay.account_count} 个账户 · 偏差率 ${num(loadDay.deviation_rate, 2)}%`}
+        >
+          <KpiRow>
+            <Kpi label="预测电量" value={num(loadDay.pred_mwh, 1)} unit="MWh" />
+            <Kpi label="实际电量" value={num(loadDay.act_mwh, 1)} unit="MWh" color={colors.accent} />
+          </KpiRow>
+          <Row label="偏差电量" value={`${num(loadDay.deviation, 1)} MWh`} />
+          {industries.map((i) => (
+            <Row
+              key={i.industry}
+              label={i.industry}
+              value={`${num(i.pred_mwh, 1)} / ${num(i.act_mwh, 1)} MWh · 偏差 ${num(i.deviation_rate, 2)}%`}
+              valueColor={i.deviation_rate > 5 ? colors.bad : colors.text}
+            />
+          ))}
         </Card>
       ) : null}
     </Screen>
@@ -151,19 +187,5 @@ export default function SupplyScreen() {
 }
 
 const styles = StyleSheet.create({
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', marginTop: spacing.sm },
-  chip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 5,
-    paddingHorizontal: 10,
-    borderRadius: radius,
-    borderWidth: 1,
-    borderColor: colors.border,
-    marginRight: 6,
-    marginBottom: 6,
-  },
-  dot: { width: 6, height: 6, borderRadius: 3, marginRight: 5 },
-  chipText: { color: colors.textDim, fontSize: fontSize.caption + 1 },
-  note: { color: colors.muted, fontSize: fontSize.caption, lineHeight: 17, marginTop: spacing.sm },
+  empty: { color: colors.muted, fontSize: fontSize.small, paddingVertical: spacing.lg },
 });

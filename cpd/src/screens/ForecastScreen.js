@@ -1,161 +1,173 @@
-// 电价预测页（负责人：M4）—— 4 天窗口、24 点/天、上下区间带
+// 预测页 —— 三个预测周期：多日（4 天 · 96 点）/ 旬度（10 天 · 24 点）/ 月度（31 天 · 24 点）
+//          + 相似日匹配。全部读本地库里已算好的预测结果，App 不做任何重算。
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import { fetchForecast } from '../api/endpoints';
+import { StyleSheet, Text } from 'react-native';
+import { fetchForecastMonth, fetchForecastMulti, fetchForecastTen, fetchSimilar } from '../api/data';
 import useApi from '../hooks/useApi';
 import LineChart from '../components/LineChart';
 import Segmented from '../components/Segmented';
-import HealthBanner from '../components/HealthBanner';
 import { Card, Row, Kpi, KpiRow } from '../components/Card';
-import { Screen, PageHeader, Loading, ErrorState } from '../components/ScreenState';
+import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
 import { appConfig } from '../theme';
-import { formatStamp, num } from '../utils/format';
+import { num } from '../utils/format';
 
-const { colors, radius, spacing, fontSize } = appConfig;
+const { colors, spacing, fontSize } = appConfig;
 
-const WEEKDAY = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+const HORIZONS = [
+  { key: 'multi', label: '多日 4 天' },
+  { key: 'ten', label: '旬度 10 天' },
+  { key: 'month', label: '月度 31 天' },
+];
 
-function weekdayOf(dateStr) {
-  const [y, m, d] = String(dateStr).split('-').map(Number);
-  if (!y) return '';
-  return WEEKDAY[new Date(y, m - 1, d).getDay()];
-}
-
-// 取分位数，用来挑"相对低价时段"——比硬编码 300 元/MWh 合理
-function quantile(values, q) {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const pos = (sorted.length - 1) * q;
-  const base = Math.floor(pos);
-  const rest = pos - base;
-  if (sorted[base + 1] !== undefined) return sorted[base] + rest * (sorted[base + 1] - sorted[base]);
-  return sorted[base];
-}
+const timeLabels = (n) => {
+  const step = 1440 / n;
+  return Array.from({ length: n }, (_, i) => {
+    const total = Math.round(step * (i + 1));
+    if (total >= 1440) return '24:00';
+    return `${`${Math.floor(total / 60)}`.padStart(2, '0')}:${`${total % 60}`.padStart(2, '0')}`;
+  });
+};
 
 export default function ForecastScreen() {
-  const { data, error, refreshing, refresh, reload } = useApi(() => fetchForecast(4), []);
+  const [horizon, setHorizon] = useState('multi');
+  const [dayIdx, setDayIdx] = useState(0);
 
-  const days = useMemo(() => {
-    if (!data || !data.series) return [];
-    const map = new Map();
-    data.series.forEach((row) => {
-      if (!map.has(row.horizon)) map.set(row.horizon, { horizon: row.horizon, date: row.date, rows: [] });
-      map.get(row.horizon).rows.push(row);
-    });
-    return Array.from(map.values()).sort((a, b) => a.horizon - b.horizon);
-  }, [data]);
+  const multi = useApi(() => fetchForecastMulti(), []);
+  const ten = useApi(() => fetchForecastTen(), []);
+  const month = useApi(() => fetchForecastMonth(), []);
+  const similar = useApi(() => fetchSimilar(), []);
 
-  const [horizon, setHorizon] = useState(0);
-  const current = days.find((d) => d.horizon === horizon) || days[0];
+  const active = horizon === 'multi' ? multi : horizon === 'ten' ? ten : month;
 
-  const stats = useMemo(() => {
-    if (!current) return null;
-    const yhat = current.rows.map((r) => r.yhat);
-    const low = quantile(yhat, 0.25);
-    return {
-      yhat,
-      labels: current.rows.map((r) => r.time),
-      upper: current.rows.map((r) => r.upper),
-      lower: current.rows.map((r) => r.lower),
-      avg: yhat.reduce((a, b) => a + b, 0) / yhat.length,
-      max: Math.max(...yhat),
-      min: Math.min(...yhat),
-      threshold: low,
-      cheapSlots: current.rows.filter((r) => r.yhat <= low).map((r) => r.time),
-      peakRow: current.rows.reduce((a, b) => (b.yhat > a.yhat ? b : a), current.rows[0]),
-      valleyRow: current.rows.reduce((a, b) => (b.yhat < a.yhat ? b : a), current.rows[0]),
-    };
-  }, [current]);
+  const days = (active.data && active.data.days) || [];
+  const series = (active.data && active.data.series) || [];
+  const safeIdx = Math.min(dayIdx, Math.max(days.length - 1, 0));
+  const day = days[safeIdx] || null;
+  const daySeries = series[safeIdx] || null;
 
-  if (!data) {
-    return error ? <ErrorState error={error} onRetry={reload} /> : <Loading text="正在读取预测曲线…" />;
+  const dayOptions = useMemo(
+    () =>
+      days.map((d, i) => ({
+        key: i,
+        label: (d.target_date || '').slice(5),
+      })),
+    [days],
+  );
+
+  const ranking = (similar.data && similar.data.ranking) || [];
+
+  if (!active.data) {
+    return active.error ? (
+      <ErrorState error={active.error} onRetry={active.reload} />
+    ) : (
+      <Loading text="正在读取预测结果…" />
+    );
   }
 
+  const runDate =
+    horizon === 'month' ? active.data.month : active.data.runDate;
+
   return (
-    <Screen onRefresh={refresh} refreshing={refreshing}>
+    <Screen onRefresh={active.refresh} refreshing={active.refreshing}>
       <PageHeader
         title="电价预测"
-        subtitle={`${data.model} · ${data.points} 点/天 · 共 ${data.horizonDays} 天`}
+        subtitle={`运行日期 ${runDate} · ${active.data.pointSize} 点/天 · ${active.data.unit || '元/MWh'}`}
       />
-      <HealthBanner />
 
-      <Card
-        title="预测区间带"
-        subtitle={`阴影为 ±18% 近似区间（BAND_RATIO=0.18），仅用于展示，不作为精度承诺`}
-        right={<Text style={styles.stamp}>{formatStamp(data.generatedAt)}</Text>}
-      >
-        <Segmented
-          scrollable
-          style={{ marginBottom: spacing.sm }}
-          options={days.map((d) => ({
-            key: d.horizon,
-            label: `${d.date.slice(5)} ${weekdayOf(d.date)}`,
-          }))}
-          value={current ? current.horizon : 0}
-          onChange={(key) => setHorizon(Number(key))}
-        />
-
-        <LineChart
-          series={[{ key: 'yhat', label: '预测电价', color: colors.primary, data: stats ? stats.yhat : [] }]}
-          labels={stats ? stats.labels : []}
-          band={stats ? { upper: stats.upper, lower: stats.lower } : null}
-          height={210}
-          digits={1}
-          yUnit="元/MWh"
-        />
-      </Card>
-
-      {stats ? (
-        <>
-          <Card title={`${current.date} ${weekdayOf(current.date)} · 当日概况`}>
-            <KpiRow>
-              <Kpi label="日均预测" value={num(stats.avg, 1)} unit="元/MWh" />
-              <Kpi label="峰谷差" value={num(stats.max - stats.min, 1)} unit="元/MWh" color={colors.accent} />
-            </KpiRow>
-            <Row label="最高" value={`${num(stats.peakRow.yhat, 1)} @ ${stats.peakRow.time}`} valueColor={colors.bad} />
-            <Row label="最低" value={`${num(stats.valleyRow.yhat, 1)} @ ${stats.valleyRow.time}`} valueColor={colors.good} />
-            <Row label="区间宽度" value={`±${num((stats.upper[0] - stats.yhat[0]) / 2, 1)} 元/MWh 起，随时段变化`} />
-          </Card>
-
-          <Card
-            title="低价时段建议"
-            subtitle={`预测价不高于当日 25% 分位（${num(stats.threshold, 1)} 元/MWh）的时段`}
-          >
-            <View style={styles.slotWrap}>
-              {stats.cheapSlots.length ? (
-                stats.cheapSlots.map((t) => (
-                  <View key={t} style={styles.slot}>
-                    <Text style={styles.slotText}>{t}</Text>
-                  </View>
-                ))
-              ) : (
-                <Text style={styles.note}>当日没有明显低价时段</Text>
-              )}
-            </View>
-            <Text style={styles.note}>
-              共 {stats.cheapSlots.length} 个时段，约 {((stats.cheapSlots.length * 60) / 60).toFixed(0)} 小时；
-              可在设备页切换到「自动」模式，让阈值触发充电。
-            </Text>
-          </Card>
-        </>
+      {active.error ? (
+        <Banner tone="warn" title="刷新失败，显示的是上一次数据">
+          {active.error.message}
+        </Banner>
       ) : null}
+
+      <Segmented
+        options={HORIZONS}
+        value={horizon}
+        onChange={(k) => {
+          setHorizon(k);
+          setDayIdx(0);
+        }}
+      />
+
+      <Segmented options={dayOptions} value={safeIdx} onChange={setDayIdx} />
+
+      {day ? (
+        <Card
+          title={`${day.target_date} 预测曲线`}
+          subtitle={`早 ${num(day.early_avg != null ? day.early_avg : day.early, 0)} · 午 ${num(
+            day.noon_avg != null ? day.noon_avg : day.noon,
+            0,
+          )} · 晚 ${num(day.evening_avg != null ? day.evening_avg : day.evening, 0)} 元/MWh`}
+        >
+          <LineChart
+            series={[
+              {
+                key: 'fc',
+                label: '预测电价',
+                color: colors.primary,
+                data: (daySeries && daySeries.values) || [],
+              },
+            ]}
+            labels={timeLabels(active.data.pointSize)}
+            height={200}
+            digits={1}
+            yUnit="元/MWh"
+          />
+          <KpiRow>
+            <Kpi label="均值" value={num(day.arith_mean, 1)} unit="元/MWh" />
+            <Kpi
+              label="极端值"
+              value={`${num(day.min_price, 0)}~${num(day.max_price, 0)}`}
+              unit="元/MWh"
+              color={colors.accent}
+            />
+          </KpiRow>
+        </Card>
+      ) : null}
+
+      {days.length ? (
+        <Card title="逐日汇总" subtitle={`共 ${days.length} 天 · 点击上方日期切换曲线`}>
+          {days.map((d, i) => (
+            <Row
+              key={d.target_date || i}
+              label={`${d.target_date}${i === safeIdx ? ' ·当前' : ''}`}
+              value={`早 ${num(d.early_avg != null ? d.early_avg : d.early, 0)} / 晚 ${num(
+                d.evening_avg != null ? d.evening_avg : d.evening,
+                0,
+              )} · 均 ${num(d.arith_mean, 0)}`}
+              valueColor={i === safeIdx ? colors.primary : colors.text}
+            />
+          ))}
+        </Card>
+      ) : null}
+
+      {ranking.length ? (
+        <Card
+          title="相似日匹配"
+          subtitle={`运行日期 ${similar.data.runDate} · 按综合相似度排序`}
+        >
+          {ranking.slice(0, 10).map((r) => (
+            <Row
+              key={`${r.run_date}-${r.rank}`}
+              label={`No.${r.rank} ${r.date}`}
+              value={`综合 ${num(r.total_rate * 100, 1)}% · 负荷 ${num(r.load_rate * 100, 0)}% / 新能源 ${num(
+                r.renew_rate * 100,
+                0,
+              )}%`}
+              valueColor={r.rank === 1 ? colors.accent : colors.text}
+            />
+          ))}
+        </Card>
+      ) : null}
+
+      <Text style={styles.note}>
+        预测结果来自离线 Python 模型（LightGBM / 相似日 / 旬度与月度分解）的落库结果，App 只做读取与展示，
+        不在端上重算，保证与报告口径一致。
+      </Text>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  stamp: { color: colors.muted, fontSize: fontSize.caption },
-  slotWrap: { flexDirection: 'row', flexWrap: 'wrap' },
-  slot: {
-    backgroundColor: appConfig.colors.cardAlt,
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: radius - 4,
-    paddingVertical: 4,
-    paddingHorizontal: 8,
-    marginRight: 6,
-    marginBottom: 6,
-  },
-  slotText: { color: colors.good, fontSize: fontSize.small, fontWeight: '600' },
   note: { color: colors.muted, fontSize: fontSize.caption, lineHeight: 17, marginTop: spacing.sm },
 });

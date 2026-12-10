@@ -14,6 +14,7 @@ import SocRing from '../components/SocRing';
 import HealthBanner from '../components/HealthBanner';
 import { Card, Row } from '../components/Card';
 import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
+import { useAuth } from '../context/AuthContext';
 import { appConfig } from '../theme';
 import { formatStamp, num } from '../utils/format';
 
@@ -53,6 +54,7 @@ function ActionBtn({ label, onPress, active, tone = colors.primary, disabled }) 
 }
 
 export default function DeviceScreen() {
+  const { signOut } = useAuth();
   const status = useApi(() => fetchDeviceStatus(), [], { pollMs: 5000 });
   const logs = useApi(() => fetchCommandLog(20), []);
 
@@ -99,7 +101,15 @@ export default function DeviceScreen() {
 
   return (
     <Screen onRefresh={status.refresh} refreshing={status.refreshing}>
-      <PageHeader title="储能设备" subtitle={`${device.deviceId} · 软件模拟单元 · 状态每 10 秒演进`} />
+      <PageHeader
+        title="储能设备"
+        subtitle={`${device.deviceId} · 软件模拟单元 · 状态每 10 秒演进`}
+        right={
+          <Text onPress={signOut} style={styles.logout}>
+            退出登录
+          </Text>
+        }
+      />
       <HealthBanner />
 
       {status.error ? (
@@ -238,6 +248,15 @@ export default function DeviceScreen() {
 }
 
 const styles = StyleSheet.create({
+  logout: {
+    color: colors.muted,
+    fontSize: fontSize.small,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
   statusTop: { flexDirection: 'row', alignItems: 'center' },
   rule: { height: 1, backgroundColor: colors.border, marginVertical: spacing.md },
   updated: { color: colors.border, fontSize: fontSize.caption, marginTop: spacing.sm },

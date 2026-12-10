@@ -1,17 +1,15 @@
-// 地图页（负责人：M1）—— 节点分布（经纬度散点）+ 节点电价
+// 地图页 —— 机组分布 + 节点电价分布（经纬度散点）+ 单节点 96 点曲线
 //
-// 课程约定不接第三方地图 SDK，所以这里用真实 lng/lat 画一个按经纬度归一化的散点图：
-// 位置关系是准确的，只是没有底图瓦片。点小圆点即可选中节点。
-import React, { useMemo, useState } from 'react';
+// 课程约定不接第三方地图 SDK，所以用真实 lng/lat 画归一化散点图：位置关系准确，只是没有底图瓦片。
+import React, { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import Svg, { Circle, Text as SvgText } from 'react-native-svg';
-import { fetchMapNodes } from '../api/endpoints';
+import { fetchMapNodes, fetchMapOverview, fetchNodeCurve } from '../api/data';
 import useApi from '../hooks/useApi';
 import { useApp } from '../context/AppContext';
 import LineChart from '../components/LineChart';
 import Segmented from '../components/Segmented';
 import DateField from '../components/DateField';
-import HealthBanner from '../components/HealthBanner';
 import { Card, Row, Kpi, KpiRow } from '../components/Card';
 import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
 import { appConfig } from '../theme';
@@ -24,6 +22,12 @@ const priceColor = (p) => {
   if (p >= 280) return colors.primary;
   return colors.good;
 };
+
+const VIEW = [
+  { key: 'nodes', label: '节点电价' },
+  { key: 'cities', label: '地市机组' },
+  { key: 'groups', label: '集团机组' },
+];
 
 const FILTERS = [
   { key: 'all', label: '全部' },
@@ -66,7 +70,6 @@ function ScatterMap({ nodes, selectedName, onSelect }) {
     return nodes.map((n) => ({
       ...n,
       x: pad + ((n.lng - minLng) / spanLng) * (width - pad * 2),
-      // 纬度越大越靠北，屏幕上 y 越小
       y: pad + ((maxLat - n.lat) / spanLat) * (height - pad * 2),
     }));
   }, [nodes, width]);
@@ -86,7 +89,7 @@ function ScatterMap({ nodes, selectedName, onSelect }) {
                   cx={p.x}
                   cy={p.y}
                   r={isSelected ? 6 : 4.5}
-                  fill={priceColor(p.avgDa)}
+                  fill={priceColor(p.avg_price)}
                   stroke={colors.bg}
                   strokeWidth={1}
                   onPress={() => onSelect(p.name)}
@@ -115,116 +118,183 @@ function ScatterMap({ nodes, selectedName, onSelect }) {
 }
 
 export default function MapScreen() {
-  const { snapshotDate, availableDates } = useApp();
-  const [date, setDate] = useState(snapshotDate);
+  const { date, setDate, availableDates } = useApp();
+  const [view, setView] = useState('nodes');
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('price');
   const [selectedName, setSelectedName] = useState(null);
+  const [curve, setCurve] = useState([]);
 
-  const { data, error, refreshing, refresh, reload } = useApi(() => fetchMapNodes(date, 'da'), [date]);
+  const nodesApi = useApi(() => fetchMapNodes(date), [date]);
+  const overviewApi = useApi(() => fetchMapOverview(date), [date]);
 
   const nodes = useMemo(() => {
-    if (!data || !data.nodes) return [];
-    let list = data.nodes;
+    const all = (nodesApi.data && nodesApi.data.nodes) || [];
+    let list = all;
     if (filter === 'congested') list = list.filter((n) => n.congested);
     else if (filter !== 'all') list = list.filter((n) => String(n.voltage) === filter);
     const sorted = [...list];
-    if (sort === 'price') sorted.sort((a, b) => b.avgDa - a.avgDa);
+    if (sort === 'price') sorted.sort((a, b) => b.avg_price - a.avg_price);
     else sorted.sort((a, b) => String(a.name).localeCompare(String(b.name), 'zh-Hans-CN'));
     return sorted;
-  }, [data, filter, sort]);
+  }, [nodesApi.data, filter, sort]);
 
-  if (!data) {
-    return error ? <ErrorState error={error} onRetry={reload} /> : <Loading text="正在读取节点电价…" />;
+  const selected = nodes.find((n) => n.name === selectedName) || nodes[0] || null;
+
+  // 曲线单独请求：切换节点才拉，避免一次拉 37 条
+  useEffect(() => {
+    if (!selected) {
+      setCurve([]);
+      return;
+    }
+    let alive = true;
+    fetchNodeCurve(date, selected.name)
+      .then((res) => alive && setCurve((res.series || []).map((p) => p.price)))
+      .catch(() => alive && setCurve([]));
+    return () => {
+      alive = false;
+    };
+  }, [date, selected && selected.name]);
+
+  const ov = (overviewApi.data && overviewApi.data.overview) || null;
+  const cities = (overviewApi.data && overviewApi.data.cities) || [];
+  const groups = (overviewApi.data && overviewApi.data.groups) || [];
+
+  if (!nodesApi.data) {
+    return nodesApi.error ? (
+      <ErrorState error={nodesApi.error} onRetry={nodesApi.reload} />
+    ) : (
+      <Loading text="正在读取节点电价…" />
+    );
   }
 
-  // 切换筛选后，之前选中的节点可能已不在列表里 —— 每次都用名字回查，不缓存对象
-  const selected = nodes.find((n) => n.name === selectedName) || nodes[0] || null;
-  const curve = selected && selected.curve ? selected.curve : [];
+  const avgList = nodes.map((n) => n.avg_price);
+  const header = (
+    <PageHeader
+      title="机组与节点电价"
+      subtitle={`${date} · ${nodesApi.data.count} 个节点 · 单位 元/MWh`}
+      right={<DateField value={date} onChange={setDate} availableDates={availableDates} />}
+    />
+  );
 
   return (
-    <Screen onRefresh={refresh} refreshing={refreshing}>
-      <PageHeader
-        title="节点电价分布"
-        subtitle={`${data.date} · ${data.area} · ${data.nodes.length} 个节点 · 单位 ${data.unit}`}
-        right={<DateField value={date} onChange={setDate} availableDates={availableDates} />}
-      />
-      <HealthBanner />
+    <Screen onRefresh={nodesApi.refresh} refreshing={nodesApi.refreshing}>
+      {header}
 
-      {error ? (
+      {nodesApi.error ? (
         <Banner tone="warn" title="刷新失败，显示的是上一次数据">
-          {error.message}
+          {nodesApi.error.message}
         </Banner>
       ) : null}
 
       <Card>
         <KpiRow>
-          <Kpi label="统调机组" value={data.summary.unitCount} unit="台" />
-          <Kpi label="装机容量" value={num(data.summary.capacityMw, 0)} unit="MW" />
-          <Kpi label="开机占比" value={num(data.summary.openRatio, 1)} unit="%" color={colors.good} />
+          <Kpi label="统调机组" value={ov ? ov.totalUnits : '—'} unit="台" />
+          <Kpi label="装机容量" value={ov ? num(ov.totalCapacityMw, 0) : '—'} unit="MW" />
+          <Kpi label="开机占比" value={ov ? num(ov.openRatio, 1) : '—'} unit="%" color={colors.good} />
         </KpiRow>
-        <Row label="均价区间" value={`${num(Math.min(...data.nodes.map((n) => n.avgDa)), 1)} ~ ${num(Math.max(...data.nodes.map((n) => n.avgDa)), 1)} 元/MWh`} />
-        <Row label="阻塞节点" value={`${data.nodes.filter((n) => n.congested).length} / ${data.nodes.length}`} valueColor={colors.warn} />
+        <Row
+          label="节点均价区间"
+          value={avgList.length ? `${num(Math.min(...avgList), 1)} ~ ${num(Math.max(...avgList), 1)} 元/MWh` : '—'}
+        />
+        <Row
+          label="阻塞节点"
+          value={`${nodes.filter((n) => n.congested).length} / ${nodes.length}`}
+          valueColor={colors.warn}
+        />
       </Card>
 
-      <Card title="节点位置" subtitle="按真实经纬度归一化绘制，颜色=当日均价高低">
-        <ScatterMap nodes={nodes} selectedName={selected ? selected.name : null} onSelect={setSelectedName} />
-        <View style={styles.legend}>
-          <LegendDot color={colors.good} text="< 280" />
-          <LegendDot color={colors.primary} text="280–400" />
-          <LegendDot color={colors.bad} text="≥ 400" />
-        </View>
-      </Card>
+      <Segmented options={VIEW} value={view} onChange={setView} />
 
-      {selected ? (
-        <Card
-          title={`${selected.name} · ${selected.voltage} kV`}
-          subtitle={`${selected.region} ${selected.city}${selected.congested ? ' · 阻塞' : ''}`}
-          right={
-            <Text style={[styles.bigPrice, { color: priceColor(selected.avgDa) }]}>
-              {num(selected.avgDa, 2)}
-            </Text>
-          }
-        >
-          <LineChart
-            series={[{ key: 'curve', label: '日前电价', color: priceColor(selected.avgDa), data: curve }]}
-            labels={timeLabels(curve.length)}
-            height={165}
-            digits={1}
-            yUnit="元/MWh"
-          />
-          <Row label="日均日前价" value={`${num(selected.avgDa, 2)} 元/MWh`} />
-          <Row label="日均实时价" value={`${num(selected.avgRt, 2)} 元/MWh`} />
-          <Row label="当日最高" value={`${num(selected.maxPrice, 2)} 元/MWh`} valueColor={colors.bad} />
-          <Row label="当日最低" value={`${num(selected.minPrice, 2)} 元/MWh`} valueColor={colors.good} />
+      {view === 'nodes' ? (
+        <>
+          <Card title="节点位置" subtitle="按真实经纬度归一化绘制，颜色=当日均价高低">
+            <ScatterMap nodes={nodes} selectedName={selected ? selected.name : null} onSelect={setSelectedName} />
+            <View style={styles.legend}>
+              <LegendDot color={colors.good} text="< 280" />
+              <LegendDot color={colors.primary} text="280–400" />
+              <LegendDot color={colors.bad} text="≥ 400" />
+            </View>
+          </Card>
+
+          {selected ? (
+            <Card
+              title={`${selected.name} · ${selected.voltage} kV`}
+              subtitle={`${selected.region} ${selected.city}${selected.congested ? ' · 阻塞' : ''}`}
+              right={
+                <Text style={[styles.bigPrice, { color: priceColor(selected.avg_price) }]}>
+                  {num(selected.avg_price, 2)}
+                </Text>
+              }
+            >
+              <LineChart
+                series={[{ key: 'curve', label: '日前电价', color: priceColor(selected.avg_price), data: curve }]}
+                labels={timeLabels(curve.length)}
+                height={165}
+                digits={1}
+                yUnit="元/MWh"
+              />
+              <Row label="日均电价" value={`${num(selected.avg_price, 2)} 元/MWh`} />
+              <Row label="当日最高" value={`${num(selected.max_price, 2)} 元/MWh`} valueColor={colors.bad} />
+              <Row label="当日最低" value={`${num(selected.min_price, 2)} 元/MWh`} valueColor={colors.good} />
+            </Card>
+          ) : null}
+
+          <Segmented options={FILTERS} value={filter} onChange={setFilter} />
+          <Segmented options={SORTS} value={sort} onChange={setSort} />
+
+          <View style={styles.list}>
+            {nodes.map((n) => (
+              <TouchableOpacity
+                key={n.name}
+                onPress={() => setSelectedName(n.name)}
+                activeOpacity={0.7}
+                style={[styles.item, selected && n.name === selected.name && styles.itemActive]}
+              >
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.itemName}>
+                    {n.name}
+                    {n.congested ? <Text style={styles.itemTag}> 阻塞</Text> : null}
+                  </Text>
+                  <Text style={styles.itemSub}>
+                    {n.region} · {n.voltage} kV
+                  </Text>
+                </View>
+                <Text style={[styles.itemPrice, { color: priceColor(n.avg_price) }]}>
+                  {num(n.avg_price, 2)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+            {!nodes.length ? <Text style={styles.empty}>该筛选条件下没有节点</Text> : null}
+          </View>
+        </>
+      ) : null}
+
+      {view === 'cities' ? (
+        <Card title="地市机组开机情况" subtitle="按地市汇总的开机台数与开机率">
+          {cities.map((c) => (
+            <Row
+              key={c.city}
+              label={`${c.region} · ${c.city}`}
+              value={`${c.open_units}/${c.units} 台 · ${num(c.open_rate, 1)}%`}
+            />
+          ))}
+          {!cities.length ? <Text style={styles.empty}>该日期没有地市数据</Text> : null}
         </Card>
       ) : null}
 
-      <Segmented options={FILTERS} value={filter} onChange={setFilter} />
-      <Segmented options={SORTS} value={sort} onChange={setSort} />
-
-      <View style={styles.list}>
-        {nodes.map((n) => (
-          <TouchableOpacity
-            key={n.name}
-            onPress={() => setSelectedName(n.name)}
-            activeOpacity={0.7}
-            style={[styles.item, selected && n.name === selected.name && styles.itemActive]}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={styles.itemName}>
-                {n.name}
-                {n.congested ? <Text style={styles.itemTag}> 阻塞</Text> : null}
-              </Text>
-              <Text style={styles.itemSub}>
-                {n.region} · {n.voltage} kV · 实时 {num(n.avgRt, 1)}
-              </Text>
-            </View>
-            <Text style={[styles.itemPrice, { color: priceColor(n.avgDa) }]}>{num(n.avgDa, 2)}</Text>
-          </TouchableOpacity>
-        ))}
-        {!nodes.length ? <Text style={styles.empty}>该筛选条件下没有节点</Text> : null}
-      </View>
+      {view === 'groups' ? (
+        <Card title="发电集团开机情况" subtitle="装机容量与开机容量对比">
+          {groups.map((g) => (
+            <Row
+              key={g.grp}
+              label={g.grp}
+              value={`${num(g.open_capacity_mw, 0)} / ${num(g.capacity_mw, 0)} MW · ${num(g.open_rate, 1)}%`}
+            />
+          ))}
+          {!groups.length ? <Text style={styles.empty}>该日期没有集团数据</Text> : null}
+        </Card>
+      ) : null}
     </Screen>
   );
 }

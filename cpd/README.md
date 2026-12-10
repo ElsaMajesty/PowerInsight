@@ -1,9 +1,12 @@
 # cpd · PowerInsight App
 
-Expo SDK 51 / React Native 0.74 的移动端，五个 Tab：地图 / 电价 / 供需 / 预测 / 设备。
-前四个是只读数据页，设备页是**全系统唯一发 POST 的页面**。
+Expo SDK 51 / React Native 0.74 的移动端。**先登录，再进五个 Tab：地图 / 电价 / 供需 / 预测 / 设备。**
+前四个读本地数据库服务（1881），设备页走 Node-RED（1880）并且是唯一下发控制指令的页面。
 
-接口只走 HTTP GET/POST，契约见 `docs/01-Data-Contract.md`（V1.1）。
+两套后端：
+
+- `src/api/dataClient.js` + `src/api/data.js` → 数据服务 21 个只读接口（`server/app.py`，读本地 SQLite）
+- `src/api/client.js` + `src/api/endpoints.js` → 设备接口 8 个（Node-RED，契约见 `docs/01-Data-Contract.md` V1.1）
 
 ## 跑起来
 
@@ -11,16 +14,23 @@ Expo SDK 51 / React Native 0.74 的移动端，五个 Tab：地图 / 电价 / �
 cd cpd
 npm install
 npm start          # 扫码 / 按 i / 按 a
-npm run check      # 语法自检，不需后端也不需要装依赖
+npm i --no-save @babel/parser
+npm run check      # 语法自检（JSX 模式），不需要后端
 ```
 
 - **默认 mock 模式**，`src/config.js` 里 `USE_MOCK = true`，不连后端也能演示全部交互（含开关机、切模式、改阈值）。
 - 联调时改 `src/config.js`：
 
 ```js
-export const API_BASE_URL = 'http://192.168.1.12:1880';  // 电脑的局域网 IPv4
+export const API_BASE_URL = 'http://192.168.1.12:1880';       // 设备服务（Node-RED）
+export const DATA_API_BASE_URL = 'http://192.168.1.12:1881';  // 数据服务（server/app.py）
 export const USE_MOCK = false;
 ```
+
+安卓模拟器把 IP 换成 `10.0.2.2`，iOS 模拟器用 `127.0.0.1`。
+
+登录账号 `admin`，密码由 `server/app.py` 首次建号时写入（`PI_ADMIN_PASSWORD` 可覆盖）。
+数据服务与登录细节见 `docs/13-本地数据库与合体App.md`。
 
 三种运行方式的地址差异（真机 / 安卓模拟器 / iOS 模拟器）、Expo Go 版本对应关系，见 `docs/12-App运行与真机调试.md`。
 

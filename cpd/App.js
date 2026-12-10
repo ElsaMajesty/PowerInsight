@@ -1,6 +1,6 @@
 // App 入口 + 导航
-// 五个 Tab：地图 / 电价 / 供需 / 预测 / 设备
-// 前四个是只读数据页，设备页是唯一发 POST 的页面。
+// 鉴权门：未登录 → LoginScreen；登录后 → 五个 Tab：地图 / 电价 / 供需 / 预测 / 设备
+// 前四个读本地 SQLite 数据服务（1881），设备页读 Node-RED（1880）并可下发指令。
 import React from 'react';
 import { StatusBar } from 'expo-status-bar';
 import { NavigationContainer, DefaultTheme } from '@react-navigation/native';
@@ -14,7 +14,9 @@ import SupplyScreen from './src/screens/SupplyScreen';
 import ForecastScreen from './src/screens/ForecastScreen';
 import DeviceScreen from './src/screens/DeviceScreen';
 import ErrorBoundary from './src/components/ErrorBoundary';
+import LoginScreen from './src/screens/LoginScreen';
 import { AppProvider } from './src/context/AppContext';
+import { AuthProvider, useAuth } from './src/context/AuthContext';
 import { appConfig } from './src/theme';
 
 const Tab = createBottomTabNavigator();
@@ -43,11 +45,11 @@ const navTheme = {
   },
 };
 
-export default function App() {
-  return (
-    <SafeAreaProvider>
-      <AppProvider>
-        <ErrorBoundary>
+function Root() {
+  const { user } = useAuth();
+  return user ? (
+    <AppProvider>
+      <ErrorBoundary>
           <NavigationContainer theme={navTheme}>
             <StatusBar style="light" />
             <Tab.Navigator
@@ -77,8 +79,21 @@ export default function App() {
               <Tab.Screen name="设备" component={DeviceScreen} />
             </Tab.Navigator>
           </NavigationContainer>
+      </ErrorBoundary>
+    </AppProvider>
+  ) : (
+    <LoginScreen />
+  );
+}
+
+export default function App() {
+  return (
+    <SafeAreaProvider>
+      <AuthProvider>
+        <ErrorBoundary>
+          <Root />
         </ErrorBoundary>
-      </AppProvider>
+      </AuthProvider>
     </SafeAreaProvider>
   );
 }

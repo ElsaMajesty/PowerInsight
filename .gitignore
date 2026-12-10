@@ -19,6 +19,11 @@ venv/
 env/
 
 # ---- 数据（体积大，走群内快照，不入库）----
+# 本地 SQLite 库默认建在 ~/PowerInsightData/，任何位置的 .db 都不入库
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
 data/raw/
 data/processed/
 data/snapshot/
