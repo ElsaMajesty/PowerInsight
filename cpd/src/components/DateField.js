@@ -4,18 +4,20 @@
 // 其余日期置灰并标注无数据。默认值由 App 从 /api/health 的 snapshotDate 注入。
 
 import React, { useMemo, useState } from 'react';
-import { Modal, Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
+import Segmented from './Segmented';
+import GlassSurface from './GlassSurface';
 import { appConfig } from '../theme';
 import { parseDateString, toDateString } from '../utils/format';
 
 const { colors, radius, spacing, fontSize } = appConfig;
-const WEEK = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
+const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 function monthMatrix(year, month) {
-  // month: 0-11，返回 6*7 的日期格子（周一为第一列）
+  // month: 0-11，返回 6*7 的日期格子（以星期日为第一列）
   const first = new Date(year, month, 1);
-  const offset = (first.getDay() + 6) % 7;
+  const offset = first.getDay();
   const daysInMonth = new Date(year, month + 1, 0).getDate();
   const cells = [];
   for (let i = 0; i < offset; i += 1) cells.push(null);
@@ -24,17 +26,23 @@ function monthMatrix(year, month) {
   return cells;
 }
 
-export default function DateField({ value, onChange, availableDates = [], label = 'Date' }) {
+export default function DateField({ value, onChange, availableDates = [], label = 'Date', window }) {
   const base = parseDateString(value) || new Date();
   const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [error, setError] = useState('');
   const [cursor, setCursor] = useState({ year: base.getFullYear(), month: base.getMonth() });
 
   const cells = useMemo(() => monthMatrix(cursor.year, cursor.month), [cursor]);
   const available = useMemo(() => new Set(availableDates.filter(Boolean)), [availableDates]);
 
+  const restricted = !!window || available.size > 0;
+
   const openPicker = () => {
     const d = parseDateString(value) || new Date();
     setCursor({ year: d.getFullYear(), month: d.getMonth() });
+    setQuery('');
+    setError('');
     setOpen(true);
   };
 
@@ -47,14 +55,29 @@ export default function DateField({ value, onChange, availableDates = [], label 
 
   const pick = (date) => {
     const str = toDateString(date);
-    if (available.size && !available.has(str)) return;
+    if (restricted && !available.has(str)) return;
     onChange(str);
     setOpen(false);
   };
 
+  const search = () => {
+    const raw = query.trim();
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? parseDateString(raw) : null;
+    if (!date || toDateString(date) !== raw) {
+      setError('Enter a valid date in YYYY-MM-DD format.');
+      return;
+    }
+    if (restricted && !available.has(raw)) {
+      setError('No data is available for this date.');
+      return;
+    }
+    pick(date);
+  };
+
   return (
     <>
-      <TouchableOpacity style={styles.field} onPress={openPicker} activeOpacity={0.8}>
+      <TouchableOpacity accessibilityRole="button" accessibilityLabel={'Open calendar: ' + label} style={styles.field} onPress={openPicker} activeOpacity={0.8}>
+        <GlassSurface radius={radius} />
         <Ionicons name="calendar-outline" size={15} color={colors.muted} />
         <View style={{ marginLeft: 8 }}>
           <Text style={styles.fieldLabel}>{label}</Text>
@@ -63,20 +86,33 @@ export default function DateField({ value, onChange, availableDates = [], label 
       </TouchableOpacity>
 
       <Modal visible={open} transparent animationType="fade" onRequestClose={() => setOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)}>
-          <Pressable style={styles.panel} onPress={() => {}}>
+        <View style={styles.backdrop}>
+          <ScrollView style={styles.panel} keyboardShouldPersistTaps="handled">
             <View style={styles.head}>
               <TouchableOpacity onPress={() => shiftMonth(-1)} hitSlop={10}>
                 <Ionicons name="chevron-back" size={20} color={colors.text} />
               </TouchableOpacity>
               <Text style={styles.headTitle}>
-                {cursor.year} / {String(cursor.month + 1).padStart(2, '0')}
+                {new Date(cursor.year, cursor.month, 1).toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
               </Text>
               <TouchableOpacity onPress={() => shiftMonth(1)} hitSlop={10}>
                 <Ionicons name="chevron-forward" size={20} color={colors.text} />
               </TouchableOpacity>
             </View>
 
+            {window && <Segmented options={[{ key: false, label: 'Up to now' }, { key: true, label: 'Forecast' }]}
+              value={window.forecast} onChange={value => { setError(''); window.setForecast(value); }} />}
+            {window && !window.forecast && <Text style={styles.footNote}>Through {window.cutoff} (China time)</Text>}
+            <View style={styles.searchRow}>
+              <TextInput accessibilityLabel="Search date" style={styles.searchInput}
+                placeholder="Search date (YYYY-MM-DD)" placeholderTextColor={colors.muted}
+                value={query} onChangeText={(value) => { setQuery(value); setError(''); }}
+                onSubmitEditing={search} returnKeyType="search" maxLength={10} autoCorrect={false} />
+              <TouchableOpacity accessibilityRole="button" style={styles.searchButton} onPress={search}>
+                <Text style={styles.cellTextSelected}>Search</Text>
+              </TouchableOpacity>
+            </View>
+            {!!error && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
             <View style={styles.weekRow}>
               {WEEK.map((w) => (
                 <Text key={w} style={styles.week}>
@@ -90,10 +126,12 @@ export default function DateField({ value, onChange, availableDates = [], label 
                 if (!date) return <View key={`blank-${idx}`} style={styles.cell} />;
                 const str = toDateString(date);
                 const isSelected = str === value;
-                const enabled = !available.size || available.has(str);
+                const enabled = !restricted || available.has(str);
                 return (
                   <TouchableOpacity
                     key={str}
+                    accessibilityRole="button" accessibilityLabel={str}
+                    accessibilityState={{ selected: isSelected, disabled: !enabled }}
                     style={[styles.cell, isSelected && styles.cellSelected]}
                     onPress={() => pick(date)}
                     disabled={!enabled}
@@ -113,11 +151,14 @@ export default function DateField({ value, onChange, availableDates = [], label 
               })}
             </View>
 
-            <Text style={styles.footNote}>
-              Dotted days have a snapshot in the backend; other days return NO_DATA
-            </Text>
-          </Pressable>
-        </Pressable>
+            <View style={styles.footer}>
+              <Text style={styles.footNote}>Select a date with available data.</Text>
+              <TouchableOpacity accessibilityRole="button" onPress={() => setOpen(false)}>
+                <Text style={styles.cellText}>Cancel</Text>
+              </TouchableOpacity>
+            </View>
+          </ScrollView>
+        </View>
       </Modal>
     </>
   );
@@ -143,6 +184,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.xl,
   },
   panel: {
+    flexGrow: 0, width: '100%', alignSelf: 'center', maxWidth: 440, maxHeight: '90%',
     backgroundColor: colors.card,
     borderRadius: radius + 4,
     borderWidth: 1,
@@ -166,5 +208,11 @@ const styles = StyleSheet.create({
   cellTextOff: { color: colors.border, textDecorationLine: 'line-through' },
   cellTextSelected: { color: colors.onPrimary, fontWeight: '700' },
   dot: { width: 4, height: 4, borderRadius: 2, backgroundColor: colors.accent, marginTop: 2 },
-  footNote: { color: colors.muted, fontSize: fontSize.caption, marginTop: spacing.md, lineHeight: 16 },
+  searchRow: { flexDirection: 'row', gap: 8, marginBottom: 10, alignItems: 'center' },
+  searchInput: { flex: 1, minWidth: 0, color: colors.text, borderColor: colors.border,
+    borderWidth: 1, borderRadius: 12, minHeight: 42, paddingHorizontal: 10, backgroundColor: '#FFFFFF' },
+  searchButton: { padding: 12, borderRadius: 12, backgroundColor: colors.primary },
+  error: { color: colors.bad, marginBottom: 8 },
+  footer: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginTop: 12 },
+  footNote: { flex: 1, color: colors.muted, fontSize: fontSize.caption, marginTop: spacing.md, lineHeight: 16 },
 });

@@ -1,0 +1,429 @@
+[
+  {
+    "id": "pi.device.logic",
+    "type": "tab",
+    "label": "Device Logic",
+    "disabled": false,
+    "info": "## CTCP Storage Control\n\nDevice API and state machine on port 1880. Python provides sign-in and market data independently on port 1881."
+  },
+  {
+    "id": "pi.device.dashboard",
+    "type": "tab",
+    "label": "Dashboard / Log",
+    "disabled": false,
+    "info": "## Live Dashboard\n\nOpen [Device Dashboard](/device-dashboard) to view SOC, power, service status and the command log."
+  },
+  {
+    "id": "pi.comment.logic",
+    "type": "comment",
+    "name": "PowerInsight CTCP · Storage Simulator · Port 1880",
+    "info": "Device API, flow context, five-second simulation tick and runtime error handling.",
+    "z": "pi.device.logic",
+    "x": 350,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "pi.comment.dashboard",
+    "type": "comment",
+    "name": "PowerInsight CTCP · Live Dashboard · /device-dashboard",
+    "info": "Core HTTP and Template nodes; no extra palette packages.",
+    "z": "pi.device.dashboard",
+    "x": 360,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "pi.engine",
+    "type": "function",
+    "name": "Validate Command / Update State / Advance SOC",
+    "func": "const defaults = () => ({\n  deviceId: 'PI-STORAGE-001', powerEnabled: false, mode: 'idle', soc: 55, capacityKwh: 10,\n  ratedPowerKw: 3, powerSetpointKw: 0, currentPowerKw: 0, gridPrice: 320, threshold: 200, lowPriceCharge: false,\n  thresholds: { chargeBelowPrice: 200, dischargeAbovePrice: 500 }, updatedAt: new Date().toISOString(),\n});\nconst now = Date.now();\nconst saved = flow.get('device') || defaults();\nconst log = flow.get('commands') || [];\nconst send = (payload, status = 200) => {\n  msg.statusCode = status;\n  msg.headers = { 'Content-Type':'application/json', 'Cache-Control':'no-store',\n    'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'Content-Type',\n    'Access-Control-Allow-Methods':'GET, POST, OPTIONS' };\n  msg.payload = payload;\n  return msg;\n};\nconst commandEvent = (event) => node.send([null, {payload:event}]);\nconst error = (status, code, message) => {\n  commandEvent({ result:'rejected', time:new Date(now).toISOString(), status, code });\n  return send({success:false,error:{code,message}},status);\n};\nconst power = (d) => {\n  if (!d.powerEnabled || d.mode === 'idle') return 0;\n  let kw = 0;\n  if (d.mode === 'manual') kw = d.powerSetpointKw;\n  if (d.mode === 'charge') kw = -d.ratedPowerKw;\n  if (d.mode === 'discharge') kw = d.ratedPowerKw;\n  if (d.mode === 'auto') {\n    const { chargeBelowPrice, dischargeAbovePrice } = d.thresholds;\n    if (d.gridPrice <= chargeBelowPrice) kw = -d.ratedPowerKw;\n    else if (!d.lowPriceCharge && d.gridPrice >= dischargeAbovePrice) kw = d.ratedPowerKw;\n  }\n  if ((kw < 0 && d.soc >= 100) || (kw > 0 && d.soc <= 0)) return 0;\n  return kw;\n};\nconst tick = () => {\n  const d = { ...saved };\n  const elapsed = Math.max(0, Math.min(10, (now - (flow.get('lastTick') || now)) / 1000));\n  const netKw = d.currentPowerKw < 0 ? d.currentPowerKw * 0.95 : d.currentPowerKw / 0.95;\n  d.soc = Math.max(0, Math.min(100, d.soc - netKw * elapsed / 3600 * 100 / d.capacityKwh));\n  d.gridPrice = Math.round((320 + 215 * Math.sin(now / 180000)) * 10) / 10;\n  d.currentPowerKw = power(d);\n  if (d.currentPowerKw !== saved.currentPowerKw || d.soc !== saved.soc || d.gridPrice !== saved.gridPrice) {\n    d.updatedAt = new Date(now).toISOString();\n  }\n  flow.set('device', d);\n  flow.set('lastTick', now);\n};\nif (msg.topic === 'tick') { tick(); return null; }\nif (msg.req.method === 'OPTIONS') return send('', 204);\nconst body = msg.payload;\nif (!body || typeof body !== 'object' || Array.isArray(body) || Buffer.isBuffer(body)) return error(400,'INVALID_PAYLOAD','Expected a JSON object');\nconst { command, value, actor = 'anonymous' } = body;\nif (typeof actor !== 'string' || actor.length > 80 || !actor.trim()) return error(400,'INVALID_PAYLOAD','Actor must contain 1 to 80 characters');\nconst d = { ...saved };\nswitch (command) {\n  case 'setPower':\n    if (value !== 'on' && value !== 'off') return error(400,'INVALID_PAYLOAD','Power must be on or off');\n    d.powerEnabled = value === 'on';\n    if (!d.powerEnabled) { d.mode = 'idle'; d.lowPriceCharge = false; d.powerSetpointKw = 0; }\n    break;\n  case 'setMode':\n    if (!['idle','auto','charge','discharge'].includes(value)) return error(400,'INVALID_PAYLOAD','Invalid operating mode');\n    if (!d.powerEnabled) return error(409,'DEVICE_OFFLINE','Turn the device on first');\n    d.mode = value;\n    d.lowPriceCharge = false;\n    break;\n  case 'adjustPower':\n    if (typeof value !== 'number' || !Number.isFinite(value) || Math.abs(value) > d.ratedPowerKw)\n      return error(400,'INVALID_PAYLOAD','Power must be between -3 and 3 kW');\n    if (!d.powerEnabled) return error(409,'DEVICE_OFFLINE','Turn the device on first');\n    d.mode = 'manual';\n    d.powerSetpointKw = value;\n    d.lowPriceCharge = false;\n    break;\n  case 'setThresholds': {\n    const low = value?.chargeBelowPrice, high = value?.dischargeAbovePrice;\n    if (![low,high].every(n => typeof n === 'number' && Number.isFinite(n)) ||\n        low < -500 || high > 3000 || low >= high) return error(400,'INVALID_PAYLOAD','Use ordered price thresholds from -500 to 3000');\n    d.thresholds = { chargeBelowPrice: low, dischargeAbovePrice: high };\n    d.threshold = low;\n    break;\n  }\n  case 'chargeInLowPrice':\n    if (!d.powerEnabled) return error(409,'DEVICE_OFFLINE','Turn the device on first');\n    if (d.soc >= 100) return error(409,'SOC_LIMIT','Battery is full');\n    d.mode = 'auto'; d.lowPriceCharge = true;\n    break;\n  default: return error(400,'INVALID_COMMAND','Unsupported device command');\n}\nif ((d.mode === 'charge' || (d.mode === 'manual' && d.powerSetpointKw < 0)) && d.soc >= 100)\n  return error(409,'SOC_LIMIT','Battery is full');\nif ((d.mode === 'discharge' || (d.mode === 'manual' && d.powerSetpointKw > 0)) && d.soc <= 0)\n  return error(409,'SOC_LIMIT','Battery is empty');\nd.currentPowerKw = power(d);\nd.updatedAt = new Date(now).toISOString();\nflow.set('device', d);\nflow.set('lastTick', now);\nconst entry = {time:d.updatedAt, actor:actor.trim(), action:command,\n  detail: value === undefined ? '' : JSON.stringify(value), mode:d.mode, soc:d.soc};\nflow.set('commands', [entry, ...log].slice(0,50));\ncommandEvent({ result:'accepted', ...entry, currentPowerKw:d.currentPowerKw });\nreturn send({success:true,device:d,message:'Command accepted'});\n",
+    "outputs": 2,
+    "noerr": 0,
+    "initialize": "const defaults = () => ({\n  deviceId: 'PI-STORAGE-001', powerEnabled: false, mode: 'idle', soc: 55, capacityKwh: 10,\n  ratedPowerKw: 3, powerSetpointKw: 0, currentPowerKw: 0, gridPrice: 320, threshold: 200, lowPriceCharge: false,\n  thresholds: { chargeBelowPrice: 200, dischargeAbovePrice: 500 }, updatedAt: new Date().toISOString(),\n});\n\nflow.set('device', defaults());\nflow.set('commands', []);\nflow.set('lastTick', Date.now());\n",
+    "finalize": "",
+    "libs": [],
+    "z": "pi.device.logic",
+    "x": 490,
+    "y": 435,
+    "wires": [
+      [
+        "pi.reply"
+      ],
+      [
+        "pi.debug"
+      ]
+    ],
+    "info": "Negative power charges the battery. Positive power discharges it. Invalid commands return an error before any state is saved to flow context.",
+    "g": "pi.group.control"
+  },
+  {
+    "id": "pi.http.state",
+    "type": "http in",
+    "name": "GET /api/device",
+    "url": "/api/device",
+    "method": "get",
+    "z": "pi.device.logic",
+    "x": 180,
+    "y": 125,
+    "wires": [
+      [
+        "pi.read"
+      ]
+    ],
+    "g": "pi.group.read"
+  },
+  {
+    "id": "pi.http.status",
+    "type": "http in",
+    "name": "GET /api/device/status",
+    "url": "/api/device/status",
+    "method": "get",
+    "z": "pi.device.logic",
+    "x": 180,
+    "y": 170,
+    "wires": [
+      [
+        "pi.read"
+      ]
+    ],
+    "g": "pi.group.read"
+  },
+  {
+    "id": "pi.http.command",
+    "type": "http in",
+    "name": "POST /api/device/command",
+    "url": "/api/device/command",
+    "method": "post",
+    "z": "pi.device.logic",
+    "x": 180,
+    "y": 385,
+    "wires": [
+      [
+        "pi.engine"
+      ]
+    ],
+    "g": "pi.group.control"
+  },
+  {
+    "id": "pi.http.options",
+    "type": "http in",
+    "name": "OPTIONS /api/device/command",
+    "url": "/api/device/command",
+    "method": "options",
+    "z": "pi.device.logic",
+    "x": 180,
+    "y": 435,
+    "wires": [
+      [
+        "pi.engine"
+      ]
+    ],
+    "g": "pi.group.control"
+  },
+  {
+    "id": "pi.http.log",
+    "type": "http in",
+    "name": "GET /api/device/log",
+    "url": "/api/device/log",
+    "method": "get",
+    "z": "pi.device.logic",
+    "x": 180,
+    "y": 215,
+    "wires": [
+      [
+        "pi.read"
+      ]
+    ],
+    "g": "pi.group.read"
+  },
+  {
+    "id": "pi.tick",
+    "type": "inject",
+    "name": "Advance SOC Every 5 Seconds",
+    "props": [
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "topic": "tick",
+    "repeat": "5",
+    "once": true,
+    "onceDelay": 0.1,
+    "z": "pi.device.logic",
+    "x": 180,
+    "y": 485,
+    "wires": [
+      [
+        "pi.engine"
+      ]
+    ],
+    "info": "The simulator uses elapsed time, battery capacity and efficiency. Click Inject to run an extra simulation tick.",
+    "g": "pi.group.control"
+  },
+  {
+    "id": "pi.reply",
+    "type": "http response",
+    "name": "Return Command Result (JSON)",
+    "z": "pi.device.logic",
+    "x": 770,
+    "y": 415,
+    "wires": [],
+    "g": "pi.group.control"
+  },
+  {
+    "id": "pi.dashboard.http",
+    "type": "http in",
+    "name": "GET /device-dashboard",
+    "url": "/device-dashboard",
+    "method": "get",
+    "z": "pi.device.dashboard",
+    "x": 190,
+    "y": 143,
+    "wires": [
+      [
+        "pi.dashboard.template"
+      ]
+    ],
+    "g": "pi.group.dashboard"
+  },
+  {
+    "id": "pi.dashboard.template",
+    "type": "template",
+    "name": "Live Dashboard · SOC / Power / Command Log",
+    "field": "payload",
+    "fieldType": "msg",
+    "format": "html",
+    "syntax": "plain",
+    "template": "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>PowerInsight Storage</title>\n<style>\n*{box-sizing:border-box}body{margin:0;color:#162e46;background:#eef5f9;font:15px system-ui;padding:clamp(16px,4vw,46px)}\nmain{max-width:1100px;margin:auto}header{display:flex;justify-content:space-between;gap:14px;align-items:center;flex-wrap:wrap}\nh1{font-size:clamp(25px,4vw,38px);margin:0}h2{font-size:20px;margin:0 0 14px}\np{color:#49627a;margin:8px 0}a{color:#235fb4}nav{display:flex;gap:14px;align-items:center;flex-wrap:wrap}\n.widgets{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:12px;margin:20px 0}\nsection,.metric{background:#fff;border:1px solid #dbe7ee;border-radius:17px;padding:18px}\nsection{margin:14px 0}.metric span{display:block;color:#49627a}.metric strong{display:block;font-size:26px;margin-top:4px}\n#connection{display:inline-block;background:#dbf2e9;color:#155d45;border-radius:24px;padding:5px 10px}\n#connection[data-offline]{background:#fde6dc;color:#8b3419}\n#trend{display:block;width:100%;height:182px}.table{overflow:auto}\ntable{width:100%;border-collapse:collapse;text-align:left}th,td{padding:10px;border-bottom:1px solid #e1ebf0;white-space:nowrap}\nth{color:#49627a;font-weight:600}progress{width:100%;height:12px;accent-color:#2c80cc}\n</style>\n</head><body><main>\n<header>\n  <div><h1>PowerInsight Storage</h1><p>Node-RED CTCP · Port 1880 · Storage simulation</p></div>\n  <nav><span id=\"connection\" role=\"status\" data-offline>Connecting</span><a href=\"/\">Flow editor</a><a id=\"app\" href=\"http://localhost:1881/\">PowerInsight app</a></nav>\n</header>\n<div class=\"widgets\">\n  <div class=\"metric\"><span>State of charge</span><strong id=\"socNumber\">—</strong><progress id=\"soc\" value=\"0\" max=\"100\" aria-label=\"State of charge\"></progress></div>\n  <div class=\"metric\"><span>Output power</span><strong id=\"power\">—</strong><span id=\"direction\">Charging is negative</span></div>\n  <div class=\"metric\"><span>Operating state</span><strong id=\"mode\">—</strong><span id=\"device\">—</span></div>\n  <div class=\"metric\"><span>Simulated price</span><strong id=\"price\">—</strong><span>CNY/MWh</span></div>\n</div>\n<section><h2>SOC trend</h2><canvas id=\"trend\" role=\"img\" aria-label=\"Recent state of charge readings\"></canvas><p id=\"trendNote\">Waiting for readings</p></section>\n<section><h2>Command log</h2><p>Accepted commands from the App or API. Rejected commands appear in the editor’s Debug sidebar.</p>\n<div class=\"table\"><table><thead><tr><th>Time</th><th>Actor</th><th>Command</th><th>Value</th><th>SOC</th></tr></thead><tbody id=\"log\"></tbody></table></div></section>\n</main><script>\nconst byId = id => document.getElementById(id);\nbyId('app').href = 'http://' + location.hostname + ':1881/';\nconst points = [];\nlet running = false;\nfunction draw() {\n  const canvas = byId('trend');\n  const width = Math.max(180, canvas.clientWidth), height = 182, scale = devicePixelRatio || 1;\n  canvas.width = width * scale; canvas.height = height * scale;\n  const ctx = canvas.getContext('2d');\n  ctx.scale(scale, scale); ctx.font = '12px system-ui';\n  if (!points.length) return;\n  const left = 56, right = width - 16, top = 13, bottom = height - 24;\n  const values = points.map(point => point.soc);\n  const min = Math.max(0, Math.floor((Math.min(...values) - .06) * 10) / 10);\n  const max = Math.min(100, Math.ceil((Math.max(...values) + .06) * 10) / 10);\n  const y = value => bottom - (value - min) / Math.max(.1, max - min) * (bottom - top);\n  for (let i=0; i<4; i++) {\n    const value = min + (max-min)*i/3, row = y(value);\n    ctx.beginPath(); ctx.strokeStyle = '#e0ebf1'; ctx.moveTo(left,row); ctx.lineTo(right,row); ctx.stroke();\n    ctx.fillStyle = '#49627a'; ctx.fillText(value.toFixed(2)+'%', 2, row+4);\n  }\n  ctx.beginPath();ctx.strokeStyle='#2876bd';ctx.lineWidth=2.5;\n  points.forEach((point,index)=>{\n    const x = points.length === 1 ? left : left + index/(points.length-1)*(right-left);\n    if (index===0) ctx.moveTo(x,y(point.soc)); else ctx.lineTo(x,y(point.soc));\n    if (index===points.length-1) { ctx.stroke(); ctx.beginPath(); ctx.arc(x,y(point.soc),4,0,2*Math.PI); ctx.fillStyle='#2876bd'; ctx.fill(); }\n  });\n}\nnew ResizeObserver(draw).observe(byId('trend'));\nfunction row(cells, span) {\n  const tr=document.createElement('tr');\n  cells.forEach(value=>{ const td=document.createElement('td'); td.textContent=value; if(span) td.colSpan=span; tr.append(td); });\n  return tr;\n}\nasync function read(path) {\n  const response=await fetch(path,{signal:AbortSignal.timeout(4000)});\n  if (!response.ok) throw Error('HTTP '+response.status);\n  return response.json();\n}\nasync function refresh() {\n  if (running) return;\n  running = true;\n  try {\n    const [state, log]=await Promise.all([read('/api/device'),read('/api/device/log')]);\n    const d=state.device;\n    byId('connection').removeAttribute('data-offline'); byId('connection').textContent='Live';\n    byId('soc').value=d.soc; byId('socNumber').textContent=d.soc.toFixed(3)+'%';\n    byId('power').textContent=d.currentPowerKw+' kW';\n    byId('direction').textContent=d.currentPowerKw < 0 ? 'Charging' : d.currentPowerKw > 0 ? 'Discharging' : 'No power flow';\n    byId('mode').textContent=d.powerEnabled ? d.mode : 'Off';\n    byId('device').textContent=d.deviceId+' · '+d.capacityKwh+' kWh';\n    byId('price').textContent=d.gridPrice;\n    points.push({soc:d.soc,time:Date.now()}); if (points.length > 73) points.shift();\n    draw();\n    byId('trendNote').textContent='Latest reading '+new Date(d.updatedAt).toLocaleTimeString()+' · '+points.length+' samples';\n    byId('log').replaceChildren(...(log.logs.length ? log.logs.map(e=>row([new Date(e.time).toLocaleString(),e.actor,e.action,e.detail||'—',e.soc.toFixed(3)+'%'])) : [row(['No accepted commands yet'],5)]));\n  } catch(error) {\n    byId('connection').setAttribute('data-offline',''); byId('connection').textContent='Disconnected · '+error.message;\n  } finally { running=false; }\n}\nrefresh();setInterval(refresh,2500);\n</script></body></html>\n",
+    "output": "str",
+    "z": "pi.device.dashboard",
+    "x": 485,
+    "y": 143,
+    "wires": [
+      [
+        "pi.dashboard.reply"
+      ]
+    ],
+    "g": "pi.group.dashboard"
+  },
+  {
+    "id": "pi.dashboard.reply",
+    "type": "http response",
+    "name": "Return Dashboard (HTML)",
+    "headers": {
+      "content-type": "text/html; charset=utf-8"
+    },
+    "z": "pi.device.dashboard",
+    "x": 775,
+    "y": 143,
+    "wires": [],
+    "g": "pi.group.dashboard"
+  },
+  {
+    "id": "pi.http.health",
+    "type": "http in",
+    "z": "pi.device.logic",
+    "x": 180,
+    "y": 260,
+    "wires": [
+      [
+        "pi.read"
+      ]
+    ],
+    "name": "GET /api/health",
+    "url": "/api/health",
+    "method": "get",
+    "g": "pi.group.read"
+  },
+  {
+    "id": "pi.read",
+    "type": "function",
+    "z": "pi.device.logic",
+    "x": 480,
+    "y": 190,
+    "name": "Read State / Log / Health",
+    "func": "const saved = flow.get('device');\nconst log = flow.get('commands') || [];\nconst send = (payload, status = 200) => {\n  msg.statusCode = status;\n  msg.headers = { 'Content-Type':'application/json', 'Cache-Control':'no-store',\n    'Access-Control-Allow-Origin':'*', 'Access-Control-Allow-Headers':'Content-Type',\n    'Access-Control-Allow-Methods':'GET, POST, OPTIONS' };\n  msg.payload = payload;\n  return msg;\n};\nconst error = (status, code, message) => send({success:false,error:{code,message}},status);\n\nif (!saved) return error(503, 'DEVICE_STARTING', 'The simulator is initializing');\nif (msg.req.path === '/api/health') return send({success:true,service:'PowerInsight CTCP',deviceId:saved.deviceId,simulation:true});\nif (msg.req.path === '/api/device/log') {\n  const n = Number(msg.req.query.limit ?? 20);\n  if (!Number.isInteger(n) || n < 1 || n > 50) return error(400,'INVALID_PARAM','limit must be an integer from 1 to 50');\n  return send({success:true,total:log.length,logs:log.slice(0,n)});\n}\nreturn send({success:true,device:saved});\n",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "pi.read.reply"
+      ]
+    ],
+    "g": "pi.group.read"
+  },
+  {
+    "id": "pi.read.reply",
+    "type": "http response",
+    "z": "pi.device.logic",
+    "x": 770,
+    "y": 190,
+    "name": "Return Query Result (JSON)",
+    "wires": [],
+    "g": "pi.group.read"
+  },
+  {
+    "id": "pi.debug",
+    "type": "debug",
+    "z": "pi.device.logic",
+    "x": 775,
+    "y": 475,
+    "name": "Command Trace · Accepted / Rejected",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "wires": [],
+    "g": "pi.group.control"
+  },
+  {
+    "id": "pi.catch",
+    "type": "catch",
+    "z": "pi.device.logic",
+    "x": 180,
+    "y": 630,
+    "name": "Catch Runtime Errors",
+    "scope": [
+      "pi.read",
+      "pi.engine"
+    ],
+    "uncaught": false,
+    "wires": [
+      [
+        "pi.failure"
+      ]
+    ],
+    "g": "pi.group.error"
+  },
+  {
+    "id": "pi.failure",
+    "type": "function",
+    "z": "pi.device.logic",
+    "x": 485,
+    "y": 630,
+    "name": "Handle Runtime Errors",
+    "func": "if (!msg.res) { node.warn('Device simulator tick failed'); return null; }\nmsg.statusCode = 500;\nmsg.headers = {'Content-Type':'application/json','Access-Control-Allow-Origin':'*'};\nmsg.payload = {success:false,error:{code:'INTERNAL',message:'The device simulator could not process the request'}};\nreturn msg;",
+    "outputs": 1,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "wires": [
+      [
+        "pi.failure.reply"
+      ]
+    ],
+    "g": "pi.group.error"
+  },
+  {
+    "id": "pi.failure.reply",
+    "type": "http response",
+    "z": "pi.device.logic",
+    "x": 775,
+    "y": 630,
+    "name": "Return HTTP 500 (JSON)",
+    "wires": [],
+    "g": "pi.group.error"
+  },
+  {
+    "id": "pi.group.read",
+    "type": "group",
+    "z": "pi.device.logic",
+    "name": "1. App GET · Device State, Log and Health",
+    "style": {
+      "label": true,
+      "stroke": "#73a1c5",
+      "fill": "#ffffff",
+      "fill-opacity": "0.48",
+      "color": "#283950"
+    },
+    "nodes": [
+      "pi.http.state",
+      "pi.http.status",
+      "pi.http.log",
+      "pi.http.health",
+      "pi.read",
+      "pi.read.reply"
+    ],
+    "x": 35,
+    "y": 76,
+    "w": 866,
+    "h": 234
+  },
+  {
+    "id": "pi.group.control",
+    "type": "group",
+    "z": "pi.device.logic",
+    "name": "2. App POST · Validation, State Machine and SOC Simulation",
+    "style": {
+      "label": true,
+      "stroke": "#b99054",
+      "fill": "#ffffff",
+      "fill-opacity": "0.48",
+      "color": "#283950"
+    },
+    "nodes": [
+      "pi.http.command",
+      "pi.http.options",
+      "pi.tick",
+      "pi.engine",
+      "pi.reply",
+      "pi.debug"
+    ],
+    "x": 35,
+    "y": 333,
+    "w": 866,
+    "h": 191
+  },
+  {
+    "id": "pi.group.error",
+    "type": "group",
+    "z": "pi.device.logic",
+    "name": "3. Runtime Error Handling",
+    "style": {
+      "label": true,
+      "stroke": "#d78f85",
+      "fill": "#ffffff",
+      "fill-opacity": "0.48",
+      "color": "#283950"
+    },
+    "nodes": [
+      "pi.catch",
+      "pi.failure",
+      "pi.failure.reply"
+    ],
+    "x": 35,
+    "y": 575,
+    "w": 866,
+    "h": 95
+  },
+  {
+    "id": "pi.group.dashboard",
+    "type": "group",
+    "z": "pi.device.dashboard",
+    "name": "Live Dashboard · Refreshes Every 2.5 Seconds",
+    "style": {
+      "label": true,
+      "stroke": "#80b4a7",
+      "fill": "#ffffff",
+      "fill-opacity": "0.48",
+      "color": "#283950"
+    },
+    "nodes": [
+      "pi.dashboard.http",
+      "pi.dashboard.template",
+      "pi.dashboard.reply"
+    ],
+    "x": 35,
+    "y": 85,
+    "w": 866,
+    "h": 106
+  }
+]

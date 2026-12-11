@@ -1,7 +1,9 @@
 // 登录态（内存保持：关掉 App 需要重新登录，不落盘明文）
 // 支持登录 / 注册 / 改密 / 退出；token 存在内存并附在请求头上。
-import React, { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { AppState } from 'react-native';
 import {
+  me as readSession,
   login as loginApi,
   register as registerApi,
   logout as logoutApi,
@@ -60,7 +62,8 @@ export function AuthProvider({ children }) {
   const changePassword = useCallback(
     async (oldPassword, newPassword) => {
       const res = await changePasswordApi(token, oldPassword, newPassword);
-      if (res && res.token) setToken(res.token);
+      if (res?.token) setToken(res.token);
+      if (res?.user) setUser(res.user);
       return res;
     },
     [token],
@@ -72,6 +75,20 @@ export function AuthProvider({ children }) {
     setToken(null);
     setError(null);
   }, [token]);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let active = true;
+    async function validate() {
+      try { await readSession(token); }
+      catch (error) {
+        if (active && error.code === 'AUTH_REQUIRED') signOut();
+      }
+    }
+    const timer = setInterval(validate, 60000);
+    const subscription = AppState.addEventListener('change', state => { if (state === 'active') validate(); });
+    return () => { active = false; clearInterval(timer); subscription.remove(); };
+  }, [token, signOut]);
 
   const value = useMemo(
     () => ({ user, token, signingIn, error, signIn, signUp, changePassword, signOut }),

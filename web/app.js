@@ -135,6 +135,18 @@
     }
   }
 
+  const dataCache = new Map();
+  function cachedData(path, params) {
+    const key = path + JSON.stringify(params);
+    const previous = dataCache.get(key);
+    if (previous && Date.now() - previous.time < 120000) return previous.request;
+    if (dataCache.size >= 48) dataCache.delete(dataCache.keys().next().value);
+    const entry = { time: Date.now(), request: api(path, params) };
+    dataCache.set(key, entry);
+    entry.request.catch(() => { if (dataCache.get(key) === entry) dataCache.delete(key); });
+    return entry.request;
+  }
+
   async function api(path, params) {
     const qs = params
       ? '?' + Object.entries(params)
@@ -142,8 +154,9 @@
         .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join('&')
       : '';
     let res;
+    const previousToken = state.token;
     try {
-      res = await fetch(path + qs, { headers: state.token ? { Authorization: `Bearer ${state.token}` } : {} });
+      res = await fetch(path + qs, { headers: previousToken ? { Authorization: 'Bearer ' + previousToken } : {} });
     } catch (e) {
       throw new ApiErr({ error: { code: 'NETWORK', message: 'Cannot reach the data service - check that python3 server/app.py is running' } });
     }
@@ -156,7 +169,7 @@
     if (!res.ok || json.success === false) {
       const err = new ApiErr(json);
       err.status = res.status;
-      if ((err.code === 'AUTH_REQUIRED' || res.status === 401) && err.code !== 'AUTH_FAILED') forceLogout();
+      if (previousToken === state.token && (err.code === 'AUTH_REQUIRED' || res.status === 401) && err.code !== 'AUTH_FAILED') forceLogout();
       throw err;
     }
     return json;
@@ -347,7 +360,7 @@
   const tip = $('#tooltip');
 
   function bindTip(canvas) {
-    canvas.addEventListener('mousemove', (e) => {
+    function updateTip(e) {
       const sc = canvas._scale;
       if (!sc) return;
       const rect = canvas.getBoundingClientRect();
@@ -357,13 +370,18 @@
       const rows = sc.series.map((s) => (Number.isFinite(s.data[idx])
         ? `<div class="t-row"><span><i style="background:${s.color || C.primary}"></i>${esc(s.label || '')}</span><b>${num(s.data[idx], 1)}</b></div>`
         : '')).join('');
-      if (!rows) return;
-      tip.innerHTML = `<div style="color:${C.muted};margin-bottom:3px">${esc(label)}</div>${rows}`;
+      if (!rows) { tip.hidden = true; return; }
+      const content = '<strong>' + esc(label) + '</strong>' + rows;
+      if (tip._content !== content) { tip.innerHTML = content; tip._content = content; }
       tip.hidden = false;
-      tip.style.left = `${e.clientX}px`;
-      tip.style.top = `${e.clientY - 6}px`;
-    });
-    canvas.addEventListener('mouseleave', () => { tip.hidden = true; });
+      const left = e.clientX + (e.clientX > innerWidth * 0.63 ? -tip.offsetWidth - 14 : 14);
+      const top = e.clientY - 18;
+      tip.style.left = Math.max(5, Math.min(innerWidth - tip.offsetWidth - 5, left)) + 'px';
+      tip.style.top = Math.max(5, Math.min(innerHeight - tip.offsetHeight - 5, top)) + 'px';
+    }
+    canvas.addEventListener('pointermove', updateTip);
+    canvas.addEventListener('pointerdown', updateTip);
+    canvas.addEventListener('pointerleave', () => { tip.hidden = true; });
   }
 
   function legendHTML(series) {
@@ -506,19 +524,59 @@
     canvas.onmouseleave = () => { tip.hidden = true; };
   }
 
-  function drawMap(canvas, nodes, selectedName, onPick) {
+  let boundaryRequest;
+  function loadBoundary() {
+    if (!boundaryRequest) boundaryRequest = fetch('shaanxi.json').then(response => {
+      if (!response.ok) throw new Error('Shaanxi boundary could not be loaded.');
+      return response.json();
+    }).catch(error => { boundaryRequest = null; throw error; });
+    return boundaryRequest;
+  }
+
+  function provinceProjection(w, h) {
+    const scale = Math.min((w - 24) / 6.1, (h - 28) / 8.2);
+    return {
+      X: lng => w / 2 + (lng - 108.5) * scale * 0.85,
+      Y: lat => h / 2 - (lat - 35.45) * scale,
+    };
+  }
+
+  function provincePath(ctx, shape, X, Y) {
+    ctx.beginPath();
+    for (const polygon of shape.coordinates) for (const ring of polygon) {
+      ring.forEach(([lng, lat], i) => i ? ctx.lineTo(X(lng), Y(lat)) : ctx.moveTo(X(lng), Y(lat)));
+      ctx.closePath();
+    }
+  }
+
+  const mapBands = [
+    { latitude: 40, color: '#d5eafa', label: 'Northern Shaanxi' },
+    { latitude: 35.6, color: '#f9eac9', label: 'Guanzhong' },
+    { latitude: 34.05, color: '#d5efdf', label: 'Southern Shaanxi' },
+  ];
+
+  function drawMap(canvas, shape, nodes, selectedName, onPick) {
     const height = 320;
     const draw = () => {
       const { ctx, w, h } = setupCanvas(canvas, height);
       ctx.clearRect(0, 0, w, h);
-      if (!nodes.length) return;
-      const pad = 26;
-      const lngs = nodes.map((n) => n.lng);
-      const lats = nodes.map((n) => n.lat);
-      const minLng = Math.min(...lngs); const maxLng = Math.max(...lngs);
-      const minLat = Math.min(...lats); const maxLat = Math.max(...lats);
-      const X = (v) => pad + ((v - minLng) / (maxLng - minLng || 1)) * (w - pad * 2);
-      const Y = (v) => h - pad - ((v - minLat) / (maxLat - minLat || 1)) * (h - pad * 2);
+      const { X, Y } = provinceProjection(w, h);
+      ctx.fillStyle = '#f1f7fd'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = '#dce9f4'; ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      for (let x = 0; x < w; x += 24) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+      for (let y = 0; y < h; y += 24) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+      ctx.stroke();
+      ctx.save();
+      provincePath(ctx, shape, X, Y);
+      ctx.clip('evenodd');
+      mapBands.forEach(({ latitude, color }, index) => {
+        const top = Math.max(0, Y(latitude));
+        const bottom = mapBands[index + 1] ? Y(mapBands[index + 1].latitude) : h;
+        ctx.fillStyle = color; ctx.fillRect(0, top, w, bottom - top);
+      });
+      ctx.restore();
+      ctx.strokeStyle = '#5277AD'; ctx.lineWidth = 1.3; ctx.stroke();
       const boxes = [];
       const topNames = new Set(nodes.slice().sort((a, b) => (Number(b.avg_price) || 0) - (Number(a.avg_price) || 0)).slice(0, 5).map((n) => n.name));
       nodes.forEach((n) => {
@@ -531,7 +589,7 @@
           ctx.beginPath(); ctx.arc(X(n.lng), Y(n.lat), on ? 11 : 8.5, 0, Math.PI * 2);
           ctx.strokeStyle = 'rgba(224,69,63,.7)'; ctx.lineWidth = 1.4; ctx.stroke();
         }
-        if (on || topNames.has(n.name)) {
+        if (!on && topNames.has(n.name)) {
           const text = en(n.name);
           ctx.font = `${on ? '600 ' : ''}11px -apple-system, sans-serif`;
           const tw = ctx.measureText(text).width;
@@ -547,6 +605,21 @@
           ctx.fillText(text, lx, ly);
         }
       });
+      const selected = nodes.find(node => node.name === selectedName);
+      if (selected) {
+        const x = X(selected.lng), y = Y(selected.lat);
+        const left = Math.max(5, Math.min(w - 155, x > w / 2 ? x - 157 : x + 12));
+        const top = Math.max(5, Math.min(h - 41, y - 40));
+        ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(left + 74, top + 34);
+        ctx.strokeStyle = '#6388aa'; ctx.stroke();
+        ctx.beginPath(); ctx.roundRect(left, top, 149, 35, 8);
+        ctx.fillStyle = '#fafdffee'; ctx.fill();
+        ctx.strokeStyle = '#adc5df'; ctx.stroke();
+        ctx.fillStyle = '#173456'; ctx.font = 'bold 10px system-ui';
+        ctx.fillText(en(selected.name), left + 7, top + 13, 136);
+        ctx.fillStyle = '#466587'; ctx.font = '10px system-ui';
+        ctx.fillText([en(selected.city), en(selected.region)].filter(Boolean).join(' · '), left + 7, top + 27, 136);
+      }
       canvas._map = { X, Y, nodes };
     };
     draw();
@@ -568,44 +641,110 @@
   }
 
   // ------------------------------------------------------------ map view
+  const shanghaiStamp = () => new Date(Date.now() + 8 * 3600000).toISOString().slice(0,16);
+  const latestCompletedDay = () => {
+    const stamp = shanghaiStamp();
+    if (stamp.slice(11) >= '00:15') return stamp.slice(0,10);
+    return new Date(Date.parse(stamp.slice(0,10)) - 86400000).toISOString().slice(0,10);
+  };
+  const dashboardDates = () => state.dates.filter(date => state.showFuture || date <= latestCompletedDay());
+
+  const completeDay = (date) => state.showFuture || date < shanghaiStamp().slice(0,10);
+  const timeCount = (date, points = 96) => {
+    const stamp = shanghaiStamp();
+    if (state.showFuture || date < stamp.slice(0, 10)) return points;
+    if (date > stamp.slice(0, 10)) return 0;
+    return Math.floor((Number(stamp.slice(11,13)) * 60 + Number(stamp.slice(14))) * points / 1440);
+  };
+
   async function viewMap(root) {
     const date = state.date;
-    const [ov, nd, heatData] = await Promise.all([
-      api('/api/map/overview', { date }),
-      api('/api/map/nodes', { date }),
-      api('/api/node/heat', { date }),
+    const stamp = shanghaiStamp();
+    const today = stamp.slice(0, 10);
+    const maxPoint = state.showFuture || date < today ? 95 :
+      Math.max(0, Math.floor((Number(stamp.slice(11,13))*60 + Number(stamp.slice(14))) / 15) - 1);
+    const visibleCount = maxPoint + 1;
+    const [ov, nd, heatData, shape, history] = await Promise.all([
+
+      cachedData('/api/map/overview', { date }),
+      cachedData('/api/map/nodes', { date }),
+      cachedData('/api/node/heat', { date }),
+      loadBoundary(),
+      cachedData('/api/map/history', { date }),
     ]);
-    const nodes = nd.nodes || [];
+    if (!root.isConnected) return;
+    const mode = state.mapMode || 'prices';
+    const market = history.hasRealTime === false ? 'da' : state.mapMarket || 'da';
+    const point = Math.min(state.mapPoint ?? maxPoint, maxPoint);
+    const controls = seg('mapMode', [{ key: 'prices', label: 'Node prices' }, { key: 'units', label: 'Unit status' }], mode);
+    const clock = '<label class="map-clock">' + esc(history.timeAxis[point]) +
+      '<input id="mapTime" aria-label="Map time" type="range" min="0" max="' + maxPoint + '" value="' + point + '" /></label>';
+    const onControls = (event) => {
+      const control = event.target.closest('.seg button');
+      if (control?.parentElement.dataset.seg === 'mapMode') state.mapMode = control.dataset.val;
+      else if (control?.parentElement.dataset.seg === 'mapMarket') state.mapMarket = control.dataset.val;
+      else if (event.target.id === 'mapCongestion') state.mapCongestion = !state.mapCongestion;
+      else return;
+      render();
+    };
+    root.addEventListener('click', onControls);
+    const bindClock = () => $('#mapTime', root).addEventListener('change', (event) => {
+      state.mapPoint = Number(event.target.value);
+      render();
+    });
+    if (mode === 'units') {
+      const units = history.units || [];
+      const running = units.filter(unit => unit.status[point] === '开机').length;
+      root.innerHTML = controls + clock + card('Unit status', history.units ? running + ' online · ' + units.length + ' units' : 'Unit snapshots are unavailable for this date.',
+        table(['Plant', 'Unit', 'City', 'Capacity (MW)', 'Current status'],
+          units.map(unit => [esc(en(unit.plant)), esc(en(unit.unitName)), esc(en(unit.city)), num(unit.capacity, 0),
+            esc(({ '开机': 'Online', '停机': 'Offline' })[unit.status[point]] || unit.status[point] || '—')])));
+      bindClock();
+      return;
+    }
+    const prices = new Map(history.nodes.map(node => [node.name, node]));
+    const nodes = (nd.nodes || []).filter(node => !state.mapCongestion || prices.get(node.name)?.congested).map(node => {
+      const values = (prices.get(node.name)?.[market] || []).slice(0, visibleCount).filter(Number.isFinite);
+      return { ...node, avg_price: values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null,
+        max_price: values.length ? Math.max(...values) : null, min_price: values.length ? Math.min(...values) : null };
+    });
+    const mapNodes = nodes.map(node => ({ ...node, congested: prices.get(node.name)?.congested,
+      avg_price: prices.get(node.name)?.[market][point] }));
+    const marketOptions = [{ key: 'da', label: 'Day-ahead' }];
+    if (history.hasRealTime !== false) marketOptions.push({ key: 'rt', label: 'Real-time' });
+    const mapControls = controls + '<div class="seg-row">' + seg('mapMarket', marketOptions, market) +
+      '<button id="mapCongestion" class="ghost" aria-pressed="' + Boolean(state.mapCongestion) + '">Congested only</button></div>' + clock;
     if (!state.mapNode || !nodes.some((n) => n.name === state.mapNode)) {
       state.mapNode = nodes.length ? nodes[0].name : null;
     }
-    const curve = state.mapNode ? await api('/api/map/node/curve', { date, node: state.mapNode }) : { series: [] };
+    const values = (prices.get(state.mapNode)?.[market] || []).slice(0, visibleCount);
     const o = ov.overview || {};
     const cur = nodes.find((n) => n.name === state.mapNode) || {};
     const blocked = nodes.filter((n) => n.congested).length;
 
-    root.innerHTML = `
+    root.innerHTML = mapControls + `
       <div class="kpis">
         ${kpi('Units', num(o.totalUnits), ' units')}
         ${kpi('Installed capacity', num(o.totalCapacityMw), 'MW')}
-        ${kpi('Units online', num(o.openRatio, 1), '%', C.good)}
+        ${kpi('Units online', history.units?.length ? num(history.units.filter(unit => unit.status[point] === '开机').length / history.units.length * 100, 1) : '—', '%', C.good)}
         ${kpi('Avg node price', num(cur.avg_price || o.avgPrice, 1), 'CNY/MWh')}
         ${kpi('Congested nodes', `${num(blocked)} / ${nodes.length}`, '', C.accent)}
       </div>
 
       <div class="split">
-        ${card('Node map', 'Real lon/lat normalised; colour = daily average; click a dot for its curve', `
+        ${card('Node map', 'Shaanxi substations · select a node to see its price curve', `
           <div class="chart-box"><canvas id="mapCanvas"></canvas></div>
+          <div class="map-legend">${mapBands.map(band => '<span><i style="background:' + band.color + '"></i>' + band.label + '</span>').join('')}</div>
           <div class="map-legend"><span><i style="background:${C.primary}"></i>&lt; 280</span>
             <span><i style="background:${C.accent}"></i>280–400</span>
             <span><i style="background:${C.bad}"></i>≥ 400</span>
-            <span><i class="ring"></i>red ring = congested</span></div>`)}
+            <span><i class="ring"></i>red ring = congested</span></div><p class="hint">Regional shading is approximate.</p>`)}
         ${card(en(state.mapNode) || 'Node curve', `${esc(en(cur.city))} · ${esc(en(cur.region))} · ${esc(cur.voltage || '')}`, `
           <div class="chart-box"><canvas id="nodeCanvas"></canvas></div>
           <div class="rows">
-            <div class="row"><span class="row-label">Daily high</span><span class="row-value">${num(cur.max_price, 1)} CNY/MWh</span></div>
-            <div class="row"><span class="row-label">Daily low</span><span class="row-value">${num(cur.min_price, 1)} CNY/MWh</span></div>
-            <div class="row"><span class="row-label">Daily average</span><span class="row-value">${num(cur.avg_price, 1)} CNY/MWh</span></div>
+            <div class="row"><span class="row-label">High through selected range</span><span class="row-value">${num(cur.max_price, 1)} CNY/MWh</span></div>
+            <div class="row"><span class="row-label">Low through selected range</span><span class="row-value">${num(cur.min_price, 1)} CNY/MWh</span></div>
+            <div class="row"><span class="row-label">Average through selected range</span><span class="row-value">${num(cur.avg_price, 1)} CNY/MWh</span></div>
             <div class="row"><span class="row-label">Congestion</span><span class="row-value">${cur.congested ? 'Congested' : 'Normal'}</span></div>
           </div>`)}
       </div>
@@ -616,7 +755,7 @@
       <div class="split">
         ${card('Units by city', 'Unit count', `
           ${barList((ov.cities || []).map((c) => ({ label: en(c.city), value: c.units })), { unit: '' })}
-          <div class="card-sub" style="margin-top:8px">Online rate: ${(ov.cities || []).map((c) => `${esc(en(c.city))} ${num(c.open_rate, 1)}%`).join(' · ')}</div>`)}
+          <div class="card-sub" style="margin-top:8px" ${visibleCount < 96 ? 'hidden' : ''}>Online rate: ${(ov.cities || []).map((c) => `${esc(en(c.city))} ${num(c.open_rate, 1)}%`).join(' · ')}</div>`)}
         ${card('Capacity by unit type', 'Share of installed capacity', `<div class="chart-box"><canvas id="typeDonut"></canvas></div>`)}
       </div>
 
@@ -633,25 +772,26 @@
     ]), { max: 420 })}`)}
     `;
 
-    drawMap($('#mapCanvas', root), nodes, state.mapNode, (name) => {
+    drawMap($('#mapCanvas', root), shape, mapNodes, state.mapNode, (name) => {
       state.mapNode = name;
       render();
     });
 
     const nodeCanvas = $('#nodeCanvas', root);
     chart(nodeCanvas, {
-      series: [{ label: en(state.mapNode) || '', color: C.primary, data: (curve.series || []).map((p) => p.price) }],
-      labels: timeLabels((curve.series || []).length || 96),
+      series: [{ label: en(state.mapNode) || '', color: C.primary, data: values }],
+      labels: history.timeAxis.slice(0, visibleCount),
       height: 208,
       zeroBased: true,
     });
     bindTip(nodeCanvas);
+    bindClock();
 
     heat($('#heatCanvas', root), {
       rowLabels: (heatData.nodes || []).map(en),
-      colCount: (heatData.times || []).length,
-      colLabels: heatData.times,
-      values: heatData.grid,
+      colCount: Math.min(visibleCount, heatData.times?.length || 0),
+      colLabels: heatData.times?.slice(0, visibleCount),
+      values: (heatData.grid || []).map(row => row.slice(0, visibleCount)),
       height: 340,
       unit: ' CNY/MWh',
     });
@@ -682,12 +822,26 @@
       api('/api/price/trade', { month }),
       api('/api/month/coal', { month }),
     ]);
+    if (!root.isConnected) return;
+    const fullDay = completeDay(date);
+    const fullMonth = state.showFuture || month < shanghaiStamp().slice(0,7);
+    const n = timeCount(date, sp.points);
+    const quarterCount = timeCount(date);
+    spread.series = (spread.series || []).slice(0, quarterCount);
+    trade.fused = (trade.fused || []).filter(row => completeDay(row.date));
+    coal.daily = (coal.daily || []).filter(row => completeDay(row.date));
+    coal.port = (coal.port || []).filter(row => completeDay(row.date));
     const cat = sp.series[state.price.category] || {};
     const da = cat.da || {};
     const rt = cat.rt || {};
     const sum = (sp.summary || []).find((s) => s.category === state.price.category)
       || (sp.summary || []).find((s) => s.category === '全部类型') || (sp.summary || [])[0] || {};
-    const st = spread.stats || {};
+    const shownSpread = spread.series.map(row => row.spread).filter(Number.isFinite);
+    const st = fullDay ? spread.stats || {} : {
+      positive: shownSpread.filter(n => n > 0).length, negative: shownSpread.filter(n => n < 0).length,
+      zero: shownSpread.filter(n => n === 0).length, max: shownSpread.length ? Math.max(...shownSpread) : null,
+      min: shownSpread.length ? Math.min(...shownSpread) : null,
+    };
 
     root.innerHTML = `
       <div class="card-head" style="margin-bottom:10px">
@@ -695,10 +849,10 @@
     { key: '全部类型', label: 'All' }, { key: '新能源', label: 'Renewables' }, { key: '火电', label: 'Thermal' },
   ], state.price.category)}
         ${seg('pts', [{ key: 96, label: '96 pts' }, { key: 24, label: '24 pts' }], state.price.points)}</div>
-        <span class="badge">${esc(sp.date)} · ${num(sp.points)} pts</span>
+        <span class="badge">${esc(sp.date)} · ${n} pts</span>
       </div>
 
-      <div class="kpis">
+      <div class="kpis" ${fullDay ? "" : "hidden"}>
         ${kpi('DA average', num(sum.da_price, 1), 'CNY/MWh', C.primary)}
         ${kpi('RT average', num(sum.rt_price, 1), 'CNY/MWh', C.good)}
         ${kpi('DA volume', num(sum.da_energy, 0), 'MWh')}
@@ -708,7 +862,7 @@
         ${kpi('Evening peak', num(sum.evening_price, 1), 'CNY/MWh', C.bad)}
       </div>
 
-      ${card('Clearing price · day-ahead vs real-time', `${CAT_LABEL[state.price.category] || state.price.category} · ${num(sp.points)} pts`, `
+      ${card('Clearing price · day-ahead vs real-time', `${CAT_LABEL[state.price.category] || state.price.category} · ${n} pts`, `
         <div class="chart-box"><canvas id="spotCanvas"></canvas></div>
         <div id="spotLegend"></div>`)}
 
@@ -726,12 +880,12 @@
         <div class="chart-box"><canvas id="priceHeat"></canvas></div>`)}
 
       <div class="split">
-        ${card(`Mid-term trade by period · ${month}`, 'Volume and average price for 24 periods', `
+        ${fullMonth ? card(`Mid-term trade by period · ${month}`, 'Volume and average price for 24 periods', `
           <div class="chart-box"><canvas id="tradeBar"></canvas></div>
           <div class="rows">
             <div class="row"><span class="row-label">Traded volume</span><span class="row-value">${num(trade.summary && trade.summary.volume, 0)} MWh</span></div>
             <div class="row"><span class="row-label">Weighted average</span><span class="row-value">${num(trade.summary && trade.summary.price, 1)} CNY/MWh</span></div>
-          </div>`)}
+          </div>`) : ''}
         ${card('Daily blended trade', 'Weighted average (CNY/MWh)', `
           <div class="chart-box"><canvas id="fusedCanvas"></canvas></div>`)}
       </div>
@@ -744,10 +898,10 @@
     const spotCanvas = $('#spotCanvas', root);
     chart(spotCanvas, {
       series: [
-        { label: 'Day-ahead', color: C.primary, data: da.values || [], width: 2 },
-        { label: 'Real-time', color: C.good, data: rt.values || [], width: 1.6 },
+        { label: 'Day-ahead', color: C.primary, data: (da.values || []).slice(0, n), width: 2 },
+        { label: 'Real-time', color: C.good, data: (rt.values || []).slice(0, n), width: 1.6 },
       ],
-      labels: da.times || timeLabels(sp.points),
+      labels: (sp.points === 24 ? timeLabels(24) : da.times || timeLabels(96)).slice(0, n),
       height: 250,
       zeroBased: true,
       fill: false,
@@ -777,15 +931,15 @@
 
     heat($('#priceHeat', root), {
       rowLabels: (heatData.nodes || []).map(en),
-      colCount: (heatData.times || []).length,
-      colLabels: heatData.times,
-      values: heatData.grid,
+      colCount: Math.min(quarterCount, heatData.times.length),
+      colLabels: heatData.times.slice(0, quarterCount),
+      values: heatData.grid.map(row => row.slice(0, quarterCount)),
       height: 300,
       unit: ' CNY/MWh',
     });
 
     const periods = (trade.periods || []).filter((p) => p.trade_type === '汇总数据');
-    chart($('#tradeBar', root), {
+    if (fullMonth) chart($('#tradeBar', root), {
       bars: true,
       series: [{ label: 'Volume', color: C.primary, data: periods.map((p) => p.volume) }],
       labels: periods.map((p) => (p.period || '').slice(0, 5)),
@@ -844,8 +998,13 @@
       api('/api/supply/load', { date }),
       api('/api/month/supply'),
     ]);
-    const s = so.series || {};
-    const st = so.stats || {};
+    if (!root.isConnected) return;
+    const fullDay = completeDay(date);
+    const n = timeCount(date);
+    so.times = (so.times || []).slice(0,n);
+    cg.curve = (cg.curve || []).slice(0,n);
+    const s = Object.fromEntries(Object.entries(so.series || {}).map(([key, values]) => [key, values.slice(0,n)]));
+    const st = (fullDay && so.stats) || {};
     const el = state.supply.element;
     const cities = wx.cities || [];
     const picked = cities.filter((c) => c.element === el).sort((a, b) => b.avg_value - a.avg_value);
@@ -855,14 +1014,14 @@
       precipitationProb: 'Precip. prob. %', pressure: 'Pressure hPa', cloudCover: 'Cloud cover %',
       rainfall: 'Rainfall mm', windDirection: 'Wind dir. °', dewPoint: 'Dew point °C', feelsLike: 'Feels like °C',
     };
-    const months = (ms.months || []).slice(-12);
+    const months = (ms.months || []).filter(row => state.showFuture || row.month < shanghaiStamp().slice(0,7)).slice(-12);
 
     root.innerHTML = `
       <div class="card-head" style="margin-bottom:10px"><div>${seg('dtype', [
     { key: '日前', label: 'Day-ahead' }, { key: '实时', label: 'Real-time' },
   ], state.supply.dataType)}</div><span class="badge">${esc(so.date)} · ${num((so.times || []).length)} pts</span></div>
 
-      <div class="kpis">
+      <div class="kpis" ${fullDay ? "" : "hidden"}>
         ${kpi('Peak load', num(st.load_peak, 0), 'MW', C.bad)}
         ${kpi('Min load', num(st.load_valley, 0), 'MW', C.good)}
         ${kpi('Avg load', num(st.load_avg, 0), 'MW')}
@@ -882,21 +1041,21 @@
             <span><i style="background:${C.hydro}"></i>Hydro</span><span><i style="background:${C.thermal}"></i>Non-market thermal</span></div>`)}
         ${card('Clearing space', 'Load − non-market thermal output − renewables', `
           <div class="chart-box"><canvas id="spaceCanvas"></canvas></div>
-          <div class="rows">
+          <div class="rows" ${fullDay ? "" : "hidden"}>
             <div class="row"><span class="row-label">Avg clearing space</span><span class="row-value">${num(st.space_avg, 0)} MW</span></div>
             <div class="row"><span class="row-label">Blocked sections</span><span class="row-value">${num((cg.day || {}).blocked_sections, 0)}</span></div>
             <div class="row"><span class="row-label">Blocked energy</span><span class="row-value">${num((cg.day || {}).total_block_mwh || (cg.day || {}).block_mwh, 0)} MWh</span></div>
           </div>`)}
       </div>
 
-      ${card('Congestion ranking', `${num((cg.day || {}).blocked_sections, 0)} sections blocked today`, `
-        ${barList((cg.sections || []).map((x) => ({ label: en(x.section), value: x.block_mwh, color: C.bad })), { unit: ' MWh' })}
+      ${card('Congestion ranking', fullDay ? `${num((cg.day || {}).blocked_sections, 0)} sections blocked today` : '', `
+        ${fullDay ? barList((cg.sections || []).map((x) => ({ label: en(x.section), value: x.block_mwh, color: C.bad })), { unit: ' MWh' }) : ''}
         <div class="chart-box" style="margin-top:10px"><canvas id="cgCanvas"></canvas></div>
-        ${table(['Section', 'Blocked points', 'Blocked hours', 'Blocked MWh', 'Max spread'],
+        ${fullDay ? table(['Section', 'Blocked points', 'Blocked hours', 'Blocked MWh', 'Max spread'],
     (cg.sections || []).map((x) => [esc(en(x.section)), num(x.block_count, 0), num(x.block_hours, 1), num(x.block_mwh, 0), num(x.max_spread, 1)]),
-    { max: 220 })}`)}
+    { max: 220 }) : ''}`)}
 
-      <div class="split">
+      <div class="split" ${fullDay ? "" : "hidden"}>
         ${card('Weather · 10 cities', 'Daily mean; switch element', `
           ${seg('we', elements.map((k) => ({ key: k, label: (elLabel[k] || k).split(' ')[0] })), el)}
           ${barList(picked.map((c) => ({ label: en(c.city), value: c.avg_value, color: C.wind })), { decimals: 1 })}
@@ -990,38 +1149,116 @@
     return t.toISOString().slice(0, 10);
   };
 
+  async function viewForecastAnalysis(root, categories, category) {
+    const date = state.date;
+    const entries = [];
+    let labels;
+    let title;
+    let controls = '';
+    if (category === 'load') {
+      const [forecast, actual] = await Promise.all([
+        api('/api/supply/overview', { date, dataType: '日前' }),
+        api('/api/supply/overview', { date, dataType: '实时' }),
+      ]);
+      title = 'Provincial load · MW';
+      labels = forecast.times;
+      entries.push({ label: 'Day-ahead load', data: forecast.series.load, color: C.primary },
+        { label: 'Real-time load', data: actual.series.load, color: C.accent });
+    } else if (category === 'coal') {
+      const report = await api('/api/month/coal', { month: date.slice(0, 7) });
+      const grades = ['5500K', '5000K', '4500K'];
+      const grade = state.forecast.grade || grades[0];
+      const days = report.daily.filter(row => row.grade === grade && completeDay(row.date));
+      title = 'Coal reference prices · CNY/ton';
+      labels = days.map(row => row.date);
+      entries.push({ label: grade, data: days.map(row => row.price), color: C.accent });
+      controls = seg('forecastGrade', grades.map(value => ({ key: value, label: value })), grade);
+    } else {
+      const report = await api('/api/price/spot', { date });
+      const categories = [{ key: '全部类型', label: 'All' }, { key: '新能源', label: 'Renewables' },
+        { key: '火电', label: 'Thermal' }];
+      const market = state.forecast.market || categories[0].key;
+      const series = report.series[market] || {};
+      title = 'Spot clearing prices · CNY/MWh';
+      labels = series.da?.times || series.rt?.times || [];
+      entries.push({ label: 'Day-ahead clearing', data: series.da?.values || [], color: C.primary },
+        { label: 'Real-time clearing', data: series.rt?.values || [], color: C.accent });
+      controls = seg('forecastMarket', categories, market);
+    }
+    if (!root.isConnected) return;
+    const n = category === 'coal' ? labels.length : timeCount(date);
+    labels = labels.slice(0,n);
+    entries.forEach(item => { item.data = item.data.slice(0,n); });
+    root.innerHTML = categories + card(title, date, controls + legendHTML(entries) +
+      '<div class="chart-box"><canvas id="forecastAnalysis"></canvas></div>');
+    const canvas = $('#forecastAnalysis', root);
+    chart(canvas, { series: entries, labels, height: 240 });
+    bindTip(canvas);
+    bindLegend($('.legend', root), canvas);
+    root.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-seg="forecastGrade"] button, [data-seg="forecastMarket"] button');
+      if (!button) return;
+      const key = button.parentElement.dataset.seg === 'forecastGrade' ? 'grade' : 'market';
+      state.forecast[key] = button.dataset.val;
+      render();
+    });
+  }
+
   async function viewForecast(root) {
+    const category = state.forecast.category || 'electricity';
+    const categories = seg('forecastCategory', [
+      { key: 'electricity', label: 'Electricity price' }, { key: 'load', label: 'Load analysis' },
+      { key: 'coal', label: 'Coal price' }, { key: 'spot', label: 'Spot clearing' },
+    ], category);
+    root.addEventListener('click', (event) => {
+      const button = event.target.closest('[data-seg="forecastCategory"] button');
+      if (!button) return;
+      state.forecast.category = button.dataset.val;
+      render();
+    });
+    if (category !== 'electricity') {
+      await viewForecastAnalysis(root, categories, category);
+      return;
+    }
     const horizon = state.forecast.horizon;
     const month = state.date.slice(0, 7);
     const backDate = shiftDate(state.date, -5);
+    const requestedRun = !state.showFuture && state.date >= shanghaiStamp().slice(0,10) && ['multi','single'].includes(horizon)
+      ? state.dates.filter(date => completeDay(date)).at(-1) || state.date : state.date;
     const calls = [api('/api/forecast/similar', { runDate: state.forecast.runDate || backDate })];
-    if (horizon === 'multi') calls.push(api('/api/forecast/multi', { runDate: state.date }));
-    if (horizon === 'ten') calls.push(api('/api/forecast/ten', {}));
+    if (horizon === 'multi' || horizon === 'single') calls.push(api('/api/forecast/multi', { runDate: requestedRun }));
+    if (horizon === 'ten') calls.push(api('/api/forecast/ten', { runDate: state.date }));
     if (horizon === 'month') calls.push(api('/api/forecast/month', { month }));
     const acc = await api('/api/forecast/accuracy', { runDate: state.forecast.runDate || backDate });
     const [sim, fc] = await Promise.all(calls);
-    const days = (fc && fc.days) || [];
-    const series = (fc && fc.series) || [];
-    const pointSize = (fc && fc.pointSize) || 96;
+    const pointSize = fc.pointSize || 96;
+    const allowed = fc.series.filter(item => timeCount(item.date, pointSize) > 0);
+    const series = horizon === 'single' ? allowed.slice(0,1) : allowed;
+    const days = series.map(item => (fc.days.find(day => day.target_date === item.date) || {}));
     const idx = Math.min(state.forecast.idx, Math.max(0, series.length - 1));
     const active = series[idx] || { values: [] };
-    const priceField = horizon === 'multi' ? ['early_avg', 'noon_avg', 'evening_avg'] : ['early', 'noon', 'evening'];
-    const evaluated = (acc.days || []).filter((d) => d.mape != null);
+    const priceField = ['multi', 'single'].includes(horizon) ? ['early_avg', 'noon_avg', 'evening_avg'] : ['early', 'noon', 'evening'];
+    const backtest = (acc.days || []).filter(day => completeDay(day.date));
+    const evaluated = backtest.filter(d => d.mape != null);
+    const n = active.date ? timeCount(active.date, pointSize) : 0;
+    const summary = completeDay(active.date || shanghaiStamp().slice(0,10)) ? days[idx] : null;
 
-    root.innerHTML = `
+    root.innerHTML = categories + `
       <div class="card-head" style="margin-bottom:10px">
         <div>${seg('horizon', [
-    { key: 'multi', label: 'Next 4 days' }, { key: 'ten', label: '10-day' }, { key: 'month', label: '31-day' },
+    { key: 'single', label: 'Single day' }, { key: 'multi', label: 'Next 4 days' }, { key: 'ten', label: '10-day' }, { key: 'month', label: '31-day' },
   ], horizon)}</div>
+        <button id="forecastDate" class="ghost" type="button" ${series.length < 2 ? 'disabled' : ''}>Target ${esc(active.date || '—')}</button>
+        ${!n ? '<span>No target times up to now. Open the date calendar to enable Forecast.</span>' : ''}
         <span class="badge">${esc(fc.runDate || '')} run · ${esc(fc.month || month)}</span>
       </div>
 
       <div class="kpis">
         ${kpi('Target date', active.date || '—', '')}
-        ${kpi('Morning peak', num(days[idx] && days[idx][priceField[0]], 1), 'CNY/MWh')}
-        ${kpi('Midday', num(days[idx] && days[idx][priceField[1]], 1), 'CNY/MWh', C.accent)}
-        ${kpi('Evening peak', num(days[idx] && days[idx][priceField[2]], 1), 'CNY/MWh', C.bad)}
-        ${kpi('Daily avg', num(days[idx] && (days[idx].arith_mean || days[idx].mean), 1), 'CNY/MWh')}
+        ${kpi('Morning peak', num(summary && summary[priceField[0]], 1), 'CNY/MWh')}
+        ${kpi('Midday', num(summary && summary[priceField[1]], 1), 'CNY/MWh', C.accent)}
+        ${kpi('Evening peak', num(summary && summary[priceField[2]], 1), 'CNY/MWh', C.bad)}
+        ${kpi('Daily avg', num(summary && (summary.arith_mean || summary.mean), 1), 'CNY/MWh')}
         ${kpi('Backtest MAPE', evaluated.length ? `${num(evaluated[evaluated.length - 1].mape, 2)}%` : '—', '', C.accent)}
       </div>
 
@@ -1032,15 +1269,14 @@
           ${table(['Target', 'Morning peak', 'Midday', 'Evening peak', 'Average'],
     days.map((d, i) => [
       `<button class="link" data-day="${i}" style="${i === idx ? `color:${C.accent}` : ''}">${esc(d.target_date || d.date)}</button>`,
-      num(d[priceField[0]], 1), num(d[priceField[1]], 1), num(d[priceField[2]], 1),
-      num(d.arith_mean || d.mean, 1),
+      ...(completeDay(series[i].date) ? [num(d[priceField[0]], 1), num(d[priceField[1]], 1), num(d[priceField[2]], 1), num(d.arith_mean || d.mean, 1)] : ['—','—','—','—']),
     ]), { max: 320 })}`)}
       </div>
 
       <div class="split">
         ${card('Forecast accuracy backtest', `Run ${esc(acc.runDate || '')} · point-by-point vs actual day-ahead price`, `
           ${table(['Target', 'Status', 'MAPE', 'Bias', 'Forecast avg', 'Actual avg'],
-    (acc.days || []).map((d) => [esc(d.date), esc(en(d.status)), d.mape == null ? '—' : `${num(d.mape, 2)}%`,
+    backtest.map((d) => [esc(d.date), esc(en(d.status)), d.mape == null ? '—' : `${num(d.mape, 2)}%`,
       d.bias == null ? '—' : num(d.bias, 1), num(d.predAvg, 1), num(d.actAvg, 1)]))}`)}
         ${card('Similar days · top 10', `Run ${esc(sim.runDate || '')}`, `
           ${table(['Rank', 'Date', 'Overall', 'Load', 'Renewables', 'Clearing space'],
@@ -1055,11 +1291,17 @@
 
     const fcChart = $('#fcChart', root);
     chart(fcChart, {
-      series: [{ label: 'Forecast price', color: C.primary, data: active.values || [] }],
-      labels: timeLabels(pointSize),
+      series: [{ label: 'Forecast price', color: C.primary, data: (active.values || []).slice(0,n) }],
+      labels: timeLabels(pointSize).slice(0,n),
       height: 240,
     });
     bindTip(fcChart);
+    $('#forecastDate', root).addEventListener('click', () => {
+      openCalendar(active.date, series.map(item => item.date), (date) => {
+        state.forecast.idx = series.findIndex(item => item.date === date);
+        render();
+      });
+    });
 
     root.addEventListener('click', (e) => {
       const segBtn = e.target.closest('.seg button');
@@ -1123,11 +1365,356 @@
     }
   }
 
+  let weatherRequest;
+  let weatherRequestedAt = 0;
+  let lastWeather;
+  async function viewWeather(root) {
+    const wx = await import('./weather-data.js');
+    function forecast(refresh = false) {
+      if (!weatherRequest || refresh || Date.now() - weatherRequestedAt > 300000) {
+        weatherRequestedAt = Date.now();
+        const request = wx.fetchWeather(wx.shaanxiCities, AbortSignal.timeout(15000));
+        weatherRequest = request;
+        request.then(data => { if (weatherRequest === request) lastWeather = data; },
+          () => { if (weatherRequest === request) weatherRequest = null; });
+      }
+      return weatherRequest;
+    }
+
+    const shape = await loadBoundary();
+    let series;
+    let initialError = '';
+    try { series = await forecast(); } catch {
+      if (!root.isConnected) return;
+      if (lastWeather) {
+        series = lastWeather;
+        initialError = 'Refresh failed. Showing the last available forecast.';
+      } else {
+        root.innerHTML = card('Shaanxi Weather', '', '<p role="alert">Could not load the Open-Meteo forecast.</p>' +
+          '<button class="ghost">Retry</button><div class="chart-box"><canvas aria-label="Shaanxi outline"></canvas></div>');
+        $('button', root).onclick = () => render();
+        drawMap($('canvas', root), shape, [], '', null);
+        return;
+      }
+    }
+    if (!root.isConnected) return;
+
+    root.innerHTML = card('Shaanxi Weather', '', `
+      <div class="weather-controls">
+        <label>Date <select data-wx="day"></select></label>
+        <label>Location <select data-wx="city"></select></label>
+        <label>Layer <select data-wx="field"></select></label>
+        <label data-wx="height-group">Wind height <select data-wx="height"></select></label>
+        <button class="ghost" data-wx="refresh">Refresh</button>
+      </div>
+      <div class="chart-box"><canvas data-wx="map" aria-label="Shaanxi weather map"></canvas><canvas data-wx="flow" class="weather-flow" aria-hidden="true"></canvas></div>
+      <div data-wx="legend" class="weather-scale"></div>
+      <div data-wx="reading" class="weather-reading" aria-live="polite"></div>
+      <div class="weather-controls">
+        <button class="ghost" data-wx="play">Play</button>
+        <label class="weather-hour">Forecast hour <input data-wx="hour" type="range" min="0" step="1" value="0"></label>
+        <output data-wx="clock"></output>
+      </div>
+      <p data-wx="error" role="alert" hidden></p>
+      <small>Map colors are estimated between 10 cities. <a href="https://open-meteo.com/">Weather data by Open-Meteo</a></small>`);
+    const control = (key) => $('[data-wx="' + key + '"]', root);
+    const [day, city, field, windHeight, hour, canvas, play, clock] =
+      ['day', 'city', 'field', 'height', 'hour', 'map', 'play', 'clock'].map(control);
+    const appendOptions = (element, values) => element.replaceChildren(
+      ...values.map(([value, label]) => new Option(label, value)));
+    if (initialError) {
+      control('error').hidden = false;
+      control('error').textContent = initialError;
+    }
+    const places = [...wx.weatherPlaces].sort((a,b) => a.name.localeCompare(b.name));
+    const format = (value) => value == null ? '—' : Number(value.toFixed(1)).toLocaleString('en-US');
+    const regionalIds = new Set(wx.shaanxiCities.map(item => item.id));
+    let local = {};
+    let localError = '';
+    let localRequest;
+    let timer;
+    let markers = [];
+    let flowFrame = 0;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+    function animateFlow(layer, time, height, w, h, X, Y) {
+      cancelAnimationFrame(flowFrame);
+      const overlay = control('flow');
+      if (reduce.matches || !['wind', 'wind_gusts_10m', 'precipitation'].includes(layer.key)) {
+        overlay.hidden = true;
+        return;
+      }
+      const rain = layer.key === 'precipitation';
+      const anchors = wx.shaanxiCities.map(item => ({
+        x: X(item.longitude), y: Y(item.latitude),
+        speed: wx.layerValue(series[item.id], layer, time, height),
+        bearing: wx.weatherValue(series[item.id], 'wind_direction_' + (layer.key === 'wind' ? height : 10) + 'm', time),
+      })).filter(point => point.speed !== null && (rain ? point.speed > 0.05 : point.bearing !== null && point.speed > 0.35));
+      overlay.hidden = anchors.length === 0;
+      if (!anchors.length) return;
+      const { ctx } = setupCanvas(overlay, h);
+      const particles = [];
+      anchors.forEach((anchor, i) => {
+        const rad = anchor.bearing * Math.PI / 180;
+        const dx = rain ? 0.15 : -Math.sin(rad), dy = rain ? 1 : Math.cos(rad);
+        for (let j = 0; j < 17; j++) particles.push({
+          x: anchor.x + Math.sin(j * 7.17 + i) * 34, y: anchor.y + Math.cos(j * 8.63 + i) * 40,
+          dx, dy, offset: ((j * 29 + i * 17) % 100) / 100,
+          speed: Math.max(0.30, Math.min(1.6, 0.45 + anchor.speed / (rain ? 3 : 35))),
+        });
+      });
+      const clip = new Path2D();
+      for (const polygon of shape.coordinates) for (const ring of polygon) {
+        ring.forEach(([lng, lat], i) => i ? clip.lineTo(X(lng), Y(lat)) : clip.moveTo(X(lng), Y(lat)));
+        clip.closePath();
+      }
+      let last = -Infinity;
+      function frame(now) {
+        if (!root.isConnected || reduce.matches) { overlay.hidden = true; return; }
+        flowFrame = requestAnimationFrame(frame);
+        if (now - last < 32) return;
+        last = now;
+        ctx.clearRect(0, 0, w, h);
+        ctx.save(); ctx.clip(clip, 'evenodd'); ctx.lineCap = 'round';
+        ctx.strokeStyle = rain ? '#effcff' : '#faffff'; ctx.lineWidth = rain ? 1.75 : 1.35;
+        for (const particle of particles) {
+          const t = (particle.offset + now * 0.0009 * particle.speed) % 1;
+          const x = particle.x + particle.dx * 38 * t;
+          const y = particle.y + particle.dy * 38 * t;
+          ctx.globalAlpha = Math.sin(t * Math.PI) * 0.85;
+          ctx.beginPath(); ctx.moveTo(x, y);
+          ctx.lineTo(x + particle.dx * (rain ? 9 : 13), y + particle.dy * (rain ? 9 : 13)); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      flowFrame = requestAnimationFrame(frame);
+    }
+    appendOptions(city, places.map(item => [item.id, item.name]));
+    city.value = wx.shaanxiCities[0].id;
+    appendOptions(field, wx.weatherLayers.map(item => [item.key, item.label]));
+    appendOptions(windHeight, wx.windHeights.map(value => [value, value + ' m']));
+    windHeight.value = '80';
+    function timestamps() { return series[wx.shaanxiCities[0].id].hourly.time; }
+    function applyDates() {
+      const previous = day.value;
+      const dates = [...new Set(timestamps().map(time => time.slice(0, 10)))];
+      appendOptions(day, dates.map(value => [value,value]));
+      if (dates.includes(previous)) day.value = previous;
+    }
+
+    function draw() {
+      if (!root.isConnected) return;
+      const selected = places.find(item => item.id === city.value);
+      const layer = wx.weatherLayers.find(item => item.key === field.value);
+      const height = Number(windHeight.value);
+      const times = timestamps().filter(time => time.startsWith(day.value));
+      hour.max = times.length - 1;
+      const time = times[Number(hour.value)];
+      if (!time) {
+        clock.textContent = '';
+        control('reading').textContent = 'No weather hours in this time range.';
+        canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+        control('flow').hidden = true;
+        cancelAnimationFrame(flowFrame);
+        return;
+      }
+      clock.textContent = time.slice(11);
+      control('height-group').hidden = layer.key !== 'wind';
+      control('legend').style.background = 'linear-gradient(90deg,' + layer.colors.join(',') + ')';
+      control('legend').textContent = layer.ticks.join('  ·  ') + ' ' + layer.unit;
+      const reading = wx.layerValue(series[selected.id] || local[selected.id], layer, time, height);
+      control('reading').textContent = selected.name + ' · ' + layer.label + ' · ' +
+        (reading === null ? localError || 'Unavailable' : format(reading) + ' ' + layer.unit);
+      const { ctx, w, h } = setupCanvas(canvas, 390);
+      const { X, Y } = provinceProjection(w, h);
+      ctx.fillStyle = '#F2F7FD'; ctx.fillRect(0,0,w,h);
+      markers = wx.shaanxiCities.map(item => ({ item, x: X(item.longitude), y: Y(item.latitude),
+        value: wx.layerValue(series[item.id], layer, time, height) }));
+      if (!regionalIds.has(selected.id)) markers.push({ item: selected, x: X(selected.longitude), y: Y(selected.latitude), value: null });
+      const anchors = markers.filter(item => item.value !== null);
+      ctx.save();
+      provincePath(ctx, shape, X, Y);
+      ctx.clip('evenodd');
+      ctx.fillStyle = '#E2EDFD'; ctx.fillRect(0,0,w,h);
+      const step = 6;
+      for (let x = Math.max(0, Math.floor(X(105.2) / step) * step); x < X(111.5); x += step) {
+        for (let y = Math.max(0, Math.floor(Y(39.5) / step) * step); y < Y(31.4); y += step) {
+          if (!anchors.length) break;
+          let weighted = 0, sum = 0;
+          for (const point of anchors) {
+            const weight = 1 / Math.max(1,(x - point.x) ** 2 + (y - point.y) ** 2);
+            weighted += point.value * weight; sum += weight;
+          }
+          const value = weighted / sum;
+          const top = layer.ticks.findIndex(tick => value < tick);
+          const i = top === -1 ? layer.colors.length - 1 : Math.max(0, top - 1);
+          const mix = top < 1 ? 0 : (value - layer.ticks[i]) / (layer.ticks[top] - layer.ticks[i]);
+          const low = parseInt(layer.colors[i].slice(1),16);
+          const high = parseInt((layer.colors[i+1] || layer.colors[i]).slice(1),16);
+          ctx.fillStyle = 'rgb(' + [16,8,0].map(shift => {
+            const a = (low >> shift) & 255;
+            return Math.round(a + (((high >> shift) & 255) - a) * mix);
+          }).join(',') + ')';
+          ctx.fillRect(x,y,step,step);
+        }
+      }
+      ctx.restore();
+      provincePath(ctx, shape, X, Y);
+      ctx.strokeStyle = '#5277AD'; ctx.lineWidth = 1.4; ctx.stroke();
+      for (const point of markers) {
+        const active = point.item.id === selected.id;
+        ctx.beginPath(); ctx.arc(point.x,point.y,active ? 5 : 3.2,0,Math.PI*2);
+        ctx.fillStyle = active ? '#1D55E4' : '#254869'; ctx.fill();
+        ctx.lineWidth = 1.5; ctx.strokeStyle = '#fff'; ctx.stroke();
+        ctx.font = '600 11px system-ui';
+        const left = point.item.name === 'Xianyang' || point.item.name === 'Baoji';
+        ctx.textAlign = left ? 'right' : 'left';
+        ctx.lineWidth = 3;
+        const tx = point.x + (left ? -6 : 6);
+        const ty = point.y + (point.item.name === "Xi'an" ? 13 : -5);
+        ctx.strokeText(point.item.name,tx,ty);
+        ctx.fillStyle = '#213D61'; ctx.fillText(point.item.name,tx,ty);
+      }
+      animateFlow(layer, time, height, w, h, X, Y);
+    }
+
+    async function changeCity() {
+      const selected = places.find(item => item.id === city.value);
+      local = {};
+      localError = regionalIds.has(selected.id) ? '' : 'Loading local forecast…';
+      localRequest?.abort();
+      draw();
+      if (regionalIds.has(selected.id)) return;
+      const request = new AbortController();
+      localRequest = request;
+      const timeout = setTimeout(() => request.abort(), 15000);
+      try {
+        const result = await wx.fetchWeather([selected], request.signal);
+        if (localRequest === request) { local = result; localError = ''; }
+      } catch {
+        if (localRequest === request) localError = 'Local forecast unavailable';
+      } finally { clearTimeout(timeout); }
+      if (localRequest === request) draw();
+    }
+    function pause() { clearInterval(timer); timer = null; play.textContent = 'Play'; }
+    play.onclick = () => {
+      if (timer) { pause(); return; }
+      if (Number(hour.value) >= Number(hour.max)) { hour.value = 0; draw(); }
+      play.textContent = 'Pause';
+      timer = setInterval(() => {
+        if (!root.isConnected || Number(hour.value) >= Number(hour.max)) { pause(); return; }
+        hour.value = Number(hour.value) + 1; draw();
+      }, 850);
+    };
+    day.onchange = () => { pause(); hour.value = 0; draw(); };
+    city.onchange = changeCity;
+    field.onchange = draw;
+    windHeight.onchange = draw;
+    hour.oninput = () => { pause(); draw(); };
+    canvas.onclick = (event) => {
+      const box = canvas.getBoundingClientRect();
+      const marker = markers.find(point => Math.hypot(event.clientX - box.left - point.x,
+        event.clientY - box.top - point.y) < 8);
+      if (marker) { city.value = marker.item.id; changeCity(); }
+    };
+    control('refresh').onclick = async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true; pause();
+      control('error').hidden = true;
+      try { series = await forecast(true); applyDates(); changeCity(); }
+      catch { control('error').hidden = false; control('error').textContent = 'Refresh failed. Previous forecast retained.'; }
+      finally { button.disabled = false; }
+    };
+    root.dispose = () => { pause(); cancelAnimationFrame(flowFrame); localRequest?.abort(); observer.disconnect(); };
+    const observer = new ResizeObserver(draw);
+    observer.observe(canvas.parentElement);
+    applyDates(); draw();
+  }
+
   // ------------------------------------------------------------ skeleton
-  const VIEWS = { map: viewMap, price: viewPrice, supply: viewSupply, forecast: viewForecast };
+  async function viewDevices(root) {
+    const host = location.hostname || '127.0.0.1';
+    const deviceBase = 'http://' + host + ':1880';
+    root.innerHTML = card('Storage device', 'Node-RED · 1880', '<div id="deviceStatus"></div>' +
+      '<form id="deviceCommand" class="device-command"><button type="button" class="ghost" data-power="on">Turn on</button>' +
+      '<button type="button" class="ghost" data-power="off">Turn off</button>' +
+      '<label>Target power (kW) <input required id="deviceKw" type="number" step="0.1" min="-3" max="3" placeholder="-3 to 3"></label>' +
+      '<button type="submit" class="ghost">Apply power</button></form>' +
+      '<p class="hint">Negative power charges. Positive power discharges.</p><p id="deviceNotice" role="status"></p>' +
+      '<a class="link" target="_blank" rel="noopener" id="deviceDashboard">Open Node-RED dashboard</a>') +
+      card('Command log', '', '<div id="deviceLog"></div>');
+    $('#deviceDashboard', root).href = deviceBase + '/device-dashboard';
+    const form = $('#deviceCommand', root);
+    const notice = $('#deviceNotice', root);
+    const abort = new AbortController();
+    let running = false;
+    let pending = false;
+    async function call(path, body) {
+      const res = await fetch(deviceBase + path, {
+        signal: AbortSignal.any([abort.signal, AbortSignal.timeout(5000)]),
+        ...(body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.success) throw new Error(result.error?.message || 'Node-RED HTTP ' + res.status);
+      return result;
+    }
+    async function refresh() {
+      if (running) return;
+      running = true;
+      try {
+        const [result, log] = await Promise.all([call('/api/device'), call('/api/device/log?limit=12')]);
+        if (!root.isConnected) return;
+        const d = result.device;
+        $('#deviceStatus', root).innerHTML = '<div class="kpis">' +
+          kpi('Power', d.powerEnabled ? 'On' : 'Off', '') + kpi('SOC', num(d.soc, 3), '%') +
+          kpi('Output', num(d.currentPowerKw, 1), 'kW') + kpi('Mode', esc(d.mode), '') + '</div>';
+        $('#deviceLog', root).innerHTML = table(['Time', 'Actor', 'Command', 'Value'], log.logs.map(entry =>
+          [esc(entry.time), esc(entry.actor), esc(entry.action), esc(entry.detail)]));
+      } catch (error) {
+        if (root.isConnected && !pending) notice.textContent = error.message === 'Failed to fetch'
+          ? 'Cannot reach Node-RED on port 1880.' : error.message;
+      } finally { running = false; }
+    }
+    async function send(command, value) {
+      if (pending) return;
+      pending = true;
+      const buttons = [...form.querySelectorAll('button')];
+      buttons.forEach(button => { button.disabled = true; });
+      try {
+        const result = await call('/api/device/command', { command, value, actor: state.user?.username || 'web' });
+        notice.textContent = result.message;
+      } catch (error) { notice.textContent = error.message; }
+      finally {
+        pending = false;
+        buttons.forEach(button => { button.disabled = false; });
+        await refresh();
+      }
+    }
+    form.addEventListener('click', event => {
+      if (event.target.dataset.power) send('setPower', event.target.dataset.power);
+    });
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      send('adjustPower', Number($('#deviceKw', root).value));
+    });
+    const timer = setInterval(refresh, 2500);
+    root.dispose = () => { clearInterval(timer); abort.abort(); };
+    await refresh();
+  }
+
+  const VIEWS = { map: viewMap, weather: viewWeather, price: viewPrice, supply: viewSupply, forecast: viewForecast, devices: viewDevices };
+
+  function disposeView() {
+    $('#view').firstElementChild?.dispose?.();
+    $$('#view canvas').forEach(canvas => canvas._ro?.disconnect());
+  }
 
   async function render() {
-    const root = $('#view');
+    disposeView();
+    tip.hidden = true;
+    const root = document.createElement('div');
+    root.className = 'view-content';
+    $('#view').replaceChildren(root);
+    $('#btnExport').disabled = !completeDay(state.date);
     const fn = VIEWS[state.view];
     root.innerHTML = '<div class="card"><div class="empty">Loading…</div></div>';
     try {
@@ -1140,22 +1727,18 @@
 
   function switchView(view) {
     state.view = view;
+    $('#tabs').style.setProperty('--tab-index', [...$$('#tabs .tab')].findIndex(button => button.dataset.view === view));
     if (location.hash.slice(1) !== view) history.replaceState(null, '', `#${view}`);
-    $$('#tabs .tab').forEach((b) => b.classList.toggle('is-on', b.dataset.view === view));
+    $$('#tabs .tab').forEach((button) => {
+      const selected = button.dataset.view === view;
+      button.classList.toggle('is-on', selected);
+      if (selected) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
+    });
     render();
   }
 
   // ------------------------------------------------------------ auth
-  let authMode = 'login';
-
-  function setAuthMode(mode) {
-    authMode = mode;
-    $$('.auth-tab').forEach((b) => b.classList.toggle('is-on', b.dataset.mode === mode));
-    $('#displayRow').hidden = mode !== 'register';
-    $('#authSubmit').textContent = mode === 'login' ? 'Sign in' : 'Create account';
-    $('#authError').hidden = true;
-  }
-
   function showAuthError(text) {
     const el = $('#authError');
     el.textContent = text;
@@ -1163,19 +1746,29 @@
   }
 
   function forceLogout() {
+    disposeView();
+    $('#view').replaceChildren();
     state.token = '';
     state.user = null;
     localStorage.removeItem('pi_token');
     $('#app').hidden = true;
+    $('#pwdModal').hidden = true;
+    if ($('#userManager').open) $('#userManager').close();
+    dataCache.clear();
     $('#authScreen').hidden = false;
   }
 
   async function enterApp(user) {
     state.user = user;
+    if (user.mustChangePassword) {
+      showPasswordModal(true);
+      return;
+    }
+    await loadMeta();
+    $('#btnUsers').hidden = user.role !== 'admin';
     $('#authScreen').hidden = true;
     $('#app').hidden = false;
     $('#userName').textContent = user.displayName || user.username;
-    await loadMeta();
     switchView(state.view);
   }
 
@@ -1183,13 +1776,10 @@
     const [health, dates] = await Promise.all([api('/api/health'), api('/api/meta/dates')]);
     state.health = health;
     state.dates = dates.dates || [];
-    const today = new Date().toISOString().slice(0, 10);
+    const today = latestCompletedDay();
     const within = state.dates.filter((d) => d <= today);
     state.date = within.length ? within[within.length - 1] : state.dates[state.dates.length - 1] || health.dateTo;
-    const input = $('#dateInput');
-    input.min = health.dateFrom;
-    input.max = health.dateTo;
-    input.value = state.date;
+    $('#dateInput').textContent = state.date;
     $('#dbInfo').textContent = `${health.days} days · db ${num(health.sizeMb, 0)} MB · ${health.dateFrom} ~ ${health.dateTo}`;
     const ver = document.getElementById('ver');
     if (ver) ver.textContent = 'Release v' + APP_VERSION;
@@ -1202,33 +1792,99 @@
     $('#authError').hidden = true;
     try {
       const payload = { username: $('#username').value.trim(), password: $('#password').value };
-      if (authMode === 'register') payload.displayName = $('#displayName').value.trim();
-      const res = await apiPost(authMode === 'login' ? '/api/auth/login' : '/api/auth/register', payload);
+      const res = await apiPost('/api/auth/login', payload);
       state.token = res.token;
       localStorage.setItem('pi_token', res.token);
       $('#password').value = '';
       await enterApp(res.user);
     } catch (err) {
+      forceLogout();
       showAuthError(ERROR_TEXT[err.code] || err.message);
     } finally {
       btn.disabled = false;
     }
   });
 
-  $$('.auth-tab').forEach((b) => b.addEventListener('click', () => setAuthMode(b.dataset.mode)));
 
   $$('#tabs .tab').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
-  $('#dateInput').addEventListener('change', (e) => {
-    state.date = e.target.value;
+  const calendar = $('#dateCalendar');
+  let calendarMonth = 0;
+  let calendarValues = [];
+  let calendarDate = '';
+  let onCalendarPick;
+  function calendarIndex(value) {
+    const [year, month] = value.split('-').map(Number);
+    return year * 12 + month - 1;
+  }
+  function openCalendar(value, values, onPick) {
+    if (!value || !values.length) return;
+    calendarValues = values;
+    calendarDate = value;
+    calendarMonth = calendarIndex(value);
+    onCalendarPick = onPick;
+    $('#calendarScope').hidden = onPick !== setDashboardDate;
+    $$('#calendarScope button').forEach(button => button.classList.toggle('is-on', button.dataset.future === String(!!state.showFuture)));
+    $('#dateSearch').value = '';
+    showCalendarMonth();
+    calendar.showModal();
+  }
+  function showCalendarMonth() {
+    const year = Math.floor(calendarMonth / 12);
+    const month = calendarMonth % 12;
+    const first = new Date(year, month, 1);
+    const monthKey = year + '-' + String(month + 1).padStart(2, '0');
+    $('#calendarMonth').textContent = first.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+    $('#calendarError').hidden = true;
+    const headings = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(day => '<span>' + day + '</span>').join('');
+    const blanks = '<span></span>'.repeat(first.getDay());
+    const days = Array.from({ length: new Date(year, month + 1, 0).getDate() }, (_, index) => {
+      const value = monthKey + '-' + String(index + 1).padStart(2, '0');
+      return '<button type="button" data-date="' + value + '" aria-pressed="' + (value === calendarDate) + '"' +
+        (calendarValues.includes(value) ? '' : ' disabled') + '>' + (index + 1) + '</button>';
+    }).join('');
+    $('#calendarDays').innerHTML = headings + blanks + days;
+    calendar.querySelector('[data-step="-1"]').disabled = calendarMonth <= calendarIndex(calendarValues[0]);
+    calendar.querySelector('[data-step="1"]').disabled = calendarMonth >= calendarIndex(calendarValues[calendarValues.length - 1]);
+  }
+  function pickCalendarDate(value) {
+    calendar.close();
+    onCalendarPick(value);
+  }
+  function setDashboardDate(value) {
+    if (!value) return;
+    state.date = value;
+    $('#dateInput').textContent = value;
     state.mapNode = null;
+    state.mapPoint = null;
+    state.forecast.idx = 0;
     render();
+  }
+  $('#dateInput').addEventListener('click', () => openCalendar(state.date, dashboardDates(), setDashboardDate));
+  calendar.addEventListener('click', (event) => {
+    const button = event.target.closest('button');
+    if (button?.dataset.future !== undefined) {
+      state.showFuture = button.dataset.future === 'true';
+      calendarValues = dashboardDates();
+      if (!calendarValues.includes(state.date)) setDashboardDate(calendarValues.at(-1));
+      else { state.mapPoint = null; render(); }
+      $$('#calendarScope button').forEach(item => item.classList.toggle('is-on', item === button));
+      showCalendarMonth();
+    }
+    if (button?.dataset.step) {
+      calendarMonth += Number(button.dataset.step);
+      showCalendarMonth();
+    }
+    if (button?.dataset.date) pickCalendarDate(button.dataset.date);
   });
-  $('#btnLatest').addEventListener('click', () => {
-    state.date = state.dates[state.dates.length - 1];
-    $('#dateInput').value = state.date;
-    state.mapNode = null;
-    render();
+  $('#calendarSearch').addEventListener('submit', (event) => {
+    event.preventDefault();
+    const value = $('#dateSearch').value.trim();
+    if (calendarValues.includes(value)) return pickCalendarDate(value);
+    $('#calendarError').textContent = 'Enter an available date in YYYY-MM-DD format.';
+    $('#calendarError').hidden = false;
   });
+  $('#calendarCancel').addEventListener('click', () => calendar.close());
+  $('#btnLatest').addEventListener('click', () => setDashboardDate(dashboardDates().at(-1)));
   $('#btnExport').addEventListener('click', exportReport);
   $('#userBtn').addEventListener('click', (e) => {
     e.stopPropagation();
@@ -1241,32 +1897,99 @@
     forceLogout();
   });
 
-  $('#btnChangePwd').addEventListener('click', () => {
+  function showPasswordModal(required = false) {
+    $('#pwdTitle').textContent = required ? 'Set a permanent password' : 'Change password';
     $('#pwdModal').hidden = false;
     $('#pwdError').hidden = true;
-    $('#oldPwd').value = '';
-    $('#newPwd').value = '';
+    $('#pwdCancel').textContent = required ? 'Sign out' : 'Cancel';
+    ['oldPwd', 'newPwd', 'confirmPwd'].forEach(id => { document.getElementById(id).value = ''; });
+    $('#oldPwd').focus();
+  }
+  $('#btnChangePwd').addEventListener('click', () => showPasswordModal());
+  $('#pwdCancel').addEventListener('click', async () => {
+    if (state.user?.mustChangePassword) {
+      try { await apiPost('/api/auth/logout', {}); } finally { forceLogout(); }
+    } else $('#pwdModal').hidden = true;
   });
-  $('#pwdCancel').addEventListener('click', () => { $('#pwdModal').hidden = true; });
   $('#pwdSave').addEventListener('click', async () => {
+    const el = $('#pwdError');
+    const password = $('#newPwd').value;
+    if (password.length < 8 || password !== $('#confirmPwd').value) {
+      el.textContent = 'Enter matching new passwords of at least 8 characters.';
+      el.hidden = false;
+      return;
+    }
+    const button = $('#pwdSave');
+    button.disabled = true;
     try {
-      const res = await apiPost('/api/auth/change-password', {
-        oldPassword: $('#oldPwd').value,
-        newPassword: $('#newPwd').value,
-      });
+      const res = await apiPost('/api/auth/change-password', { oldPassword: $('#oldPwd').value, newPassword: password });
+      const required = state.user.mustChangePassword;
       state.token = res.token;
+      state.user = res.user;
       localStorage.setItem('pi_token', res.token);
       $('#pwdModal').hidden = true;
-      alert('Password updated');
+      ['oldPwd', 'newPwd', 'confirmPwd'].forEach(id => { document.getElementById(id).value = ''; });
+      if (required) await enterApp(res.user);
     } catch (e) {
-      const el = $('#pwdError');
       el.textContent = ERROR_TEXT[e.code] || e.message;
       el.hidden = false;
-    }
+    } finally { button.disabled = false; }
   });
 
+  const manager = $('#userManager');
+  function setUserAction() {
+    const reset = $('#userAction').value === 'reset';
+    $('#userNewRow').hidden = reset;
+    $('#userTargetRow').hidden = !reset;
+    $('#userSave').textContent = reset ? 'Reset password' : 'Create account';
+    $('#tempPassword').value = '';
+  }
+  async function loadUsers() {
+    const { users } = await api('/api/admin/users');
+    const target = $('#userTarget');
+    const previous = target.value;
+    target.replaceChildren(...users.filter(user => user.role !== 'admin').map(user => new Option(user.username, user.username)));
+    if ([...target.options].some(option => option.value === previous)) target.value = previous;
+    $('#userList').replaceChildren(...users.map(user => {
+      const li = document.createElement('li');
+      li.textContent = user.username + ' · ' + (user.role === 'admin' ? 'Administrator' : user.mustChangePassword ? 'Temporary password' : 'Viewer');
+      return li;
+    }));
+  }
+  $('#btnUsers').addEventListener('click', async () => {
+    $('#userFeedback').textContent = '';
+    $('#userAction').value = 'create';
+    setUserAction();
+    manager.showModal();
+    try { await loadUsers(); } catch (e) { $('#userFeedback').textContent = e.message; }
+  });
+  $('#userCancel').addEventListener('click', () => manager.close());
+  $('#userAction').addEventListener('change', setUserAction);
+  manager.addEventListener('close', () => { $('#tempPassword').value = ''; });
+  $('#userForm').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const reset = $('#userAction').value === 'reset';
+    const button = $('#userSave');
+    button.disabled = true;
+    try {
+      await apiPost(reset ? '/api/admin/users/reset-password' : '/api/admin/users', {
+        username: reset ? $('#userTarget').value : $('#newUser').value.trim(),
+        password: $('#tempPassword').value,
+      });
+      $('#tempPassword').value = '';
+      $('#userFeedback').textContent = reset ? 'Password reset. Previous sessions were signed out.' : 'Account created.';
+      await loadUsers();
+    } catch (e) { $('#userFeedback').textContent = e.message; }
+    finally { button.disabled = false; }
+  });
+
+  function verifySession() {
+    if (state.token) api('/api/auth/me').catch(() => {});
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) verifySession(); });
+  setInterval(() => { if (!document.hidden) verifySession(); }, 60000);
+
   // ------------------------------------------------------------ bootstrap
-  $('#hostHint').textContent = location.host;
   const hashView = location.hash.slice(1);
   if (VIEWS[hashView]) state.view = hashView;
   if (state.token) {

@@ -77,3 +77,5 @@ Error codes: `NO_DATA` (404), `INVALID_PARAM` (400), `AUTH_FAILED` (401), `AUTH_
 ```bash
 bash scripts/api_smoke.sh      # 24 data endpoints + login / wrong password + bad dates, 29 checks
 ```
+
+For a fresh accounts database, set the `PI_ADMIN_PASSWORD` environment variable before starting the service. Existing accounts continue to use their stored password.

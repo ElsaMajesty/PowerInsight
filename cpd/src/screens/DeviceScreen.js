@@ -6,6 +6,8 @@
 //   log.logs[]:    time / action / detail / mode / soc
 //   command 成功返回完整 device + message（没有 applied 字段）
 import React, { useEffect, useState } from 'react';
+import AccountSettings, { AccountButton } from '../components/AccountSettings';
+import GlassSurface from '../components/GlassSurface';
 import { StyleSheet, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { fetchCommandLog, fetchDeviceStatus, sendCommand } from '../api/endpoints';
 import { describeError } from '../api/client';
@@ -27,10 +29,11 @@ const MODES = [
   { key: 'idle', label: 'Idle', color: colors.muted, hint: 'power zero' },
 ];
 
-const MODE_TEXT = { auto: 'Auto', charge: 'Charge', discharge: 'Discharge', idle: 'Idle' };
+const MODE_TEXT = { auto: 'Auto', charge: 'Charge', discharge: 'Discharge', idle: 'Idle', manual: 'Manual' };
 
 const ACTION_TEXT = {
   setPower: 'Power',
+  adjustPower: 'Adjust power',
   setMode: 'Switch mode',
   setThresholds: 'Update thresholds',
   chargeInLowPrice: 'Charge on low price',
@@ -48,39 +51,18 @@ function ActionBtn({ label, onPress, active, tone = colors.primary, disabled }) 
         disabled && styles.btnDisabled,
       ]}
     >
+      <GlassSurface radius={radius} tinted={active} />
       <Text style={[styles.btnText, active && { color: colors.onPrimary, fontWeight: '700' }]}>{label}</Text>
     </TouchableOpacity>
   );
 }
 
 export default function DeviceScreen({ onClose }) {
-  const { signOut, user, changePassword } = useAuth();
-  const [oldPwd, setOldPwd] = useState('');
-  const [newPwd, setNewPwd] = useState('');
-  const [pwdMsg, setPwdMsg] = useState('');
-  const [pwdBusy, setPwdBusy] = useState(false);
-
-  const submitPwd = async () => {
-    if (!oldPwd || newPwd.length < 8) {
-      setPwdMsg('New password needs at least 8 characters');
-      return;
-    }
-    setPwdBusy(true);
-    setPwdMsg('');
-    try {
-      await changePassword(oldPwd, newPwd);
-      setOldPwd('');
-      setNewPwd('');
-      setPwdMsg('Password updated, other sessions invalidated');
-    } catch (e) {
-      setPwdMsg(describeError(e).text);
-    } finally {
-      setPwdBusy(false);
-    }
-  };
+  const { user, signOut } = useAuth();
   const status = useApi(() => fetchDeviceStatus(), [], { pollMs: 5000 });
   const logs = useApi(() => fetchCommandLog(20), []);
 
+  const [manualPower, setManualPower] = useState('');
   const [low, setLow] = useState('');
   const [high, setHigh] = useState('');
   const [busy, setBusy] = useState(false);
@@ -88,33 +70,33 @@ export default function DeviceScreen({ onClose }) {
 
   const device = status.data && status.data.device ? status.data.device : null;
 
-  // 状态刷新后同步阈值输入框（用户正在输入时也会被刷新覆盖，这里以设备状态为准更安全）
+  const chargeThreshold = device?.thresholds?.chargeBelowPrice;
+  const dischargeThreshold = device?.thresholds?.dischargeAbovePrice;
   useEffect(() => {
-    if (!device || !device.thresholds) return;
-    setLow(String(device.thresholds.chargeBelowPrice));
-    setHigh(String(device.thresholds.dischargeAbovePrice));
-  }, [device && device.updatedAt]);
+    if (chargeThreshold != null) setLow(String(chargeThreshold));
+    if (dischargeThreshold != null) setHigh(String(dischargeThreshold));
+  }, [chargeThreshold, dischargeThreshold]);
 
   const apply = (command, value) => {
     if (busy) return;
     setBusy(true);
     setFeedback(null);
-    sendCommand(command, value)
+    sendCommand(command, value, user?.username)
       .then((res) => {
         if (res && res.device) status.setData(res);
         setFeedback({ ok: true, text: res.message || `${command} applied` });
-        return logs.reload();
+        return Promise.all([status.reload(), logs.reload()]);
       })
       .catch((error) => setFeedback({ ok: false, error }))
       .finally(() => setBusy(false));
   };
 
   if (!device) {
-    return status.error ? (
-      <ErrorState error={status.error} onRetry={status.reload} />
-    ) : (
-      <Loading text="Loading device state…" />
-    );
+    return <Screen>
+      <PageHeader title="Storage device" right={<AccountButton label="Sign out" onPress={signOut} />} />
+      {status.error ? <ErrorState error={status.error} onRetry={status.reload} /> : <Loading text="Loading device state…" />}
+      <AccountSettings />
+    </Screen>;
   }
 
   const power = Number(device.currentPowerKw) || 0;
@@ -126,7 +108,7 @@ export default function DeviceScreen({ onClose }) {
     <Screen onRefresh={status.refresh} refreshing={status.refreshing}>
       <PageHeader
         title="Storage device"
-        subtitle={`${device.deviceId} · software-simulated unit · state evolves every 10 s`}
+        subtitle={`${device.deviceId} · software-simulated unit · Node-RED :1880`}
         right={
           <View style={styles.headRight}>
             {onClose ? (
@@ -134,9 +116,7 @@ export default function DeviceScreen({ onClose }) {
                 Back
               </Text>
             ) : null}
-            <Text onPress={signOut} style={styles.logout}>
-              Sign out
-            </Text>
+            <AccountButton label="Sign out" onPress={signOut} />
           </View>
         }
       />
@@ -243,7 +223,14 @@ export default function DeviceScreen({ onClose }) {
         }
       />
 
-      <Text style={styles.section}>4 · Quick actions</Text>
+      <Text style={styles.section}>4 · Manual power</Text>
+      <TextInput accessibilityLabel="Target power (kW)" placeholder="-3 to 3 kW" placeholderTextColor={colors.muted}
+        keyboardType="numbers-and-punctuation" value={manualPower} onChangeText={setManualPower} style={styles.input} />
+      <ActionBtn label="Apply power" disabled={busy || !manualPower.trim() || !device.powerEnabled}
+        onPress={() => apply('adjustPower', Number(manualPower))} />
+      <Text style={styles.tip}>Negative values charge the battery. Positive values discharge it.</Text>
+
+      <Text style={styles.section}>5 · Quick actions</Text>
       <ActionBtn
         label="Charge on low price"
         tone={colors.good}
@@ -260,7 +247,7 @@ export default function DeviceScreen({ onClose }) {
               <Text style={styles.logTime}>{formatStamp(log.time)}</Text>
             </View>
             <Text style={styles.logDetail}>
-              {MODE_TEXT[log.mode] || log.mode} · SOC {num(log.soc, 1)}%
+              {log.actor || "anonymous"} · {MODE_TEXT[log.mode] || log.mode} · SOC {num(log.soc, 1)}%
               {log.detail ? ` · ${log.detail}` : ''}
             </Text>
           </View>
@@ -269,55 +256,10 @@ export default function DeviceScreen({ onClose }) {
         <Text style={styles.tip}>No commands yet, send one.</Text>
       )}
 
-      <Text style={styles.section}>Account and security</Text>
-      <Card>
-        <Row label="Username" value={user ? user.username : '—'} />
-        <Row label="Display name" value={(user && user.displayName) || '—'} />
-        <Row
-          label="Role"
-          value={user && user.role === 'admin' ? 'Admin' : 'Viewer'}
-          valueColor={user && user.role === 'admin' ? colors.accent : colors.text}
-        />
-        <View style={styles.rule} />
-        <Text style={styles.inputLabel}>Change password</Text>
-        <View style={styles.row}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.inputLabel}>Current password</Text>
-            <TextInput
-              value={oldPwd}
-              onChangeText={setOldPwd}
-              secureTextEntry
-              placeholder="Current password"
-              placeholderTextColor={colors.muted}
-              style={styles.input}
-            />
-          </View>
-          <View style={{ flex: 1, marginLeft: spacing.sm }}>
-            <Text style={styles.inputLabel}>New password (min 8)</Text>
-            <TextInput
-              value={newPwd}
-              onChangeText={setNewPwd}
-              secureTextEntry
-              placeholder="New password"
-              placeholderTextColor={colors.muted}
-              style={styles.input}
-            />
-          </View>
-        </View>
-        <ActionBtn
-          label={pwdBusy ? 'Submitting…' : 'Update password'}
-          disabled={pwdBusy}
-          onPress={submitPwd}
-        />
-        {pwdMsg ? (
-          <Text style={[styles.tip, { color: pwdMsg.includes('updated') ? colors.good : colors.bad }]}>
-            {pwdMsg}
-          </Text>
-        ) : null}
-      </Card>
+      <AccountSettings />
 
       <Text style={styles.foot}>
-        Every control goes through POST /api/device/command, body {`{ command, value }`}；
+        Device commands use Node-RED · 1880.
         The backend returns the full device object, so the screen refreshes from it without waiting for the next poll.
       </Text>
     </Screen>

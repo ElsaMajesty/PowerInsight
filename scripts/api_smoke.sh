@@ -53,7 +53,7 @@ hit "/api/meta/day?date=2019-01-01" 404
 # login: 200 on success, 401 on a wrong password
 code=$(curl -s -m 10 -o /tmp/pi_login.json -w '%{http_code}' -X POST \
   -H 'Content-Type: application/json' \
-  -d '{"username":"admin","password":"'"${PI_ADMIN_PASSWORD:-Frozen ELSA 122159}"'"}' \
+  -d '{"username":"admin","password":"'"${PI_ADMIN_PASSWORD:?Set PI_ADMIN_PASSWORD for the demo account}"'"}' \
   "$BASE/api/auth/login")
 [ "$code" = "200" ] && echo "ok   200 POST /api/auth/login" || { echo "FAIL $code POST /api/auth/login"; fail=$((fail + 1)); }
 

@@ -36,7 +36,6 @@ for _ in $(seq 1 60); do
 done
 
 echo "   ✅ 已就绪：$URL"
-echo "   账号：张宝琦    密码：Frozen ELSA 122159"
 echo "   （关掉这个窗口或按 Ctrl+C 即停止服务）"
 [ "${PI_NO_OPEN:-0}" = "1" ] || open "$URL"
 wait "$PID"

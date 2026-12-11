@@ -6,6 +6,7 @@ import useApi from '../hooks/useApi';
 import { useApp } from '../context/AppContext';
 import LineChart from '../components/LineChart';
 import Segmented from '../components/Segmented';
+import { useMarketWindow } from '../utils/marketClock';
 import DateField from '../components/DateField';
 import { Card, Row, Kpi, KpiRow } from '../components/Card';
 import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
@@ -37,16 +38,22 @@ const SERIES_META = {
 };
 
 export default function SupplyScreen() {
-  const { date, setDate, availableDates } = useApp();
+  const { date: dashboardDate, availableDates } = useApp();
+  const [selectedDate, setDate] = useState('');
+  const window = useMarketWindow(availableDates);
+  const requestedDate = selectedDate || dashboardDate;
+  const date = window.includes(requestedDate) ? requestedDate : window.dates.at(-1) || requestedDate;
+  const fullDay = window.complete(date);
   const [dataType, setDataType] = useState('Day-ahead');
   const [element, setElement] = useState('temperature');
 
-  const supply = useApi(() => fetchSupply(date, dataType, 96), [date, dataType]);
-  const congestion = useApi(() => fetchCongestion(date), [date]);
-  const weather = useApi(() => fetchWeather(date), [date]);
-  const load = useApi(() => fetchLoad(date), [date]);
+  const supply = useApi(() => fetchSupply(date, dataType, 96), [date, dataType], { clearOnLoad: true });
+  const congestion = useApi(() => fetchCongestion(date), [date], { clearOnLoad: true });
+  const weather = useApi(() => fetchWeather(date), [date], { clearOnLoad: true });
+  const load = useApi(() => fetchLoad(date), [date], { clearOnLoad: true });
 
-  const times = (supply.data && supply.data.times) || [];
+  const shownPoints = window.count(date);
+  const times = (supply.data?.times || []).slice(0, shownPoints);
   const series = (supply.data && supply.data.series) || {};
   const stats = (supply.data && supply.data.stats) || null;
 
@@ -58,17 +65,17 @@ export default function SupplyScreen() {
           key: k,
           label: SERIES_META[k].label,
           color: SERIES_META[k].color,
-          data: series[k],
+          data: series[k].slice(0, shownPoints),
         })),
-    [series],
+    [series, shownPoints],
   );
 
   const spaceSeries = useMemo(
     () =>
       Array.isArray(series.clearingSpace)
-        ? [{ key: 'space', label: 'Clearing space', color: seriesColors.bidSpace, data: series.clearingSpace }]
+        ? [{ key: 'space', label: 'Clearing space', color: seriesColors.bidSpace, data: series.clearingSpace.slice(0, shownPoints) }]
         : [],
-    [series],
+    [series, shownPoints],
   );
 
   const weatherRows = useMemo(() => {
@@ -79,23 +86,16 @@ export default function SupplyScreen() {
   const loadDay = (load.data && load.data.day) || null;
   const industries = (load.data && load.data.industries) || [];
 
-  if (!supply.data) {
-    return supply.error ? (
-      <ErrorState error={supply.error} onRetry={supply.reload} />
-    ) : (
-      <Loading text="Loading supply and demand…" />
-    );
-  }
-
   return (
     <Screen onRefresh={supply.refresh} refreshing={supply.refreshing}>
       <PageHeader
         title="Supply and demand"
-        subtitle={`${date} · ${dataTypeName(supply.data.dataType)} · ${supply.data.points} pts · ${supply.data.unit}`}
-        right={<DateField value={date} onChange={setDate} availableDates={availableDates} />}
+        subtitle={`${date} · ${dataType} · ${shownPoints} pts · MW`}
+        right={<DateField value={date} onChange={setDate} availableDates={window.dates} window={window} />}
       />
 
-      {supply.error ? (
+      {!supply.data && (supply.error ? <ErrorState error={supply.error} onRetry={supply.reload} /> : <Loading text="Loading supply and demand…" />)}
+      {supply.error && supply.data ? (
         <Banner tone="warn" title="Refresh failed, showing the previous data">
           {supply.error.message}
         </Banner>
@@ -103,29 +103,31 @@ export default function SupplyScreen() {
 
       <Segmented options={DATA_TYPE} value={dataType} onChange={setDataType} />
 
-      <Card title="Load and renewable output" subtitle="Unit MW · 96 pts">
+      <Card title="Load and renewable output" subtitle={`Unit MW · ${times.length} pts`}>
         <LineChart series={mainSeries} labels={times} height={210} digits={0} zeroBased yUnit="MW" />
+        {fullDay && <>
         <Row label="Peak load" value={`${num(stats && stats.load_peak, 0)} MW`} valueColor={colors.bad} />
         <Row label="Min load" value={`${num(stats && stats.load_valley, 0)} MW`} valueColor={colors.good} />
         <Row label="Average load" value={`${num(stats && stats.load_avg, 0)} MW`} />
         <Row label="Load factor" value={`${num((stats && stats.load_rate) * 100, 1)} %`} />
         <Row label="Renewable share" value={`${num(stats && stats.renew_share, 1)} %`} valueColor={colors.good} />
+        </>}
       </Card>
 
       <Card title="Clearing space" subtitle="Load − non-market output − renewables: the space market units can compete for">
         <LineChart series={spaceSeries} labels={times} height={160} digits={0} zeroBased yUnit="MW" />
-        <Row label="Average clearing space" value={`${num(stats && stats.space_avg, 0)} MW`} />
+        {fullDay && <Row label="Average clearing space" value={`${num(stats && stats.space_avg, 0)} MW`} />}
       </Card>
 
       {congestion.data ? (
         <Card
           title="Congestion ranking"
-          subtitle={`${congestion.data.day.blocked_sections} sections blocked · blocked energy ${num(
+          subtitle={fullDay && congestion.data.day ? `${congestion.data.day.blocked_sections} sections blocked · blocked energy ${num(
             congestion.data.day.total_block_mwh,
             1,
-          )} MWh`}
+          )} MWh` : undefined}
         >
-          {congestion.data.sections.map((s) => (
+          {fullDay && congestion.data.sections.map((s) => (
             <Row
               key={s.section}
               label={sectionName(s.section)}
@@ -139,10 +141,10 @@ export default function SupplyScreen() {
                 key: 'spread',
                 label: 'Section spread',
                 color: colors.bad,
-                data: congestion.data.curve.map((p) => p.spread),
+                data: congestion.data.curve.slice(0, shownPoints).map((p) => p.spread),
               },
             ]}
-            labels={congestion.data.curve.map((p) => p.time)}
+            labels={congestion.data.curve.slice(0, shownPoints).map((p) => p.time)}
             height={140}
             digits={1}
             zeroBased
@@ -151,7 +153,7 @@ export default function SupplyScreen() {
         </Card>
       ) : null}
 
-      <Card title="Weather" subtitle="10 cities · daily mean, high to low">
+      {fullDay && <Card title="Weather" subtitle="10 cities · daily mean, high to low">
         <Segmented options={ELEMENTS} value={element} onChange={setElement} />
         {weatherRows.map((c) => (
           <Row
@@ -161,9 +163,9 @@ export default function SupplyScreen() {
           />
         ))}
         {!weatherRows.length ? <Text style={styles.empty}>No weather data for this date</Text> : null}
-      </Card>
+      </Card>}
 
-      {loadDay ? (
+      {fullDay && loadDay ? (
         <Card
           title="Load forecast deviation"
           subtitle={`${loadDay.account_count} accounts · deviation ${num(loadDay.deviation_rate, 2)}%`}

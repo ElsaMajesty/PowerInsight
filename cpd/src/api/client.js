@@ -51,8 +51,8 @@ function buildQuery(query) {
 }
 
 // 所有请求的唯一入口
-export async function request(path, { method = 'GET', query, body } = {}) {
-  const url = `${API_BASE_URL}${path}${buildQuery(query)}`;
+export async function request(path, { method = 'GET', query, body, baseUrl = API_BASE_URL } = {}) {
+  const url = `${baseUrl}${path}${buildQuery(query)}`;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
 

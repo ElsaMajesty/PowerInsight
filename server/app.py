@@ -3,11 +3,15 @@
 """PowerInsight local data service (stdlib only, no third-party dependencies).
 
     python3 server/app.py                # default 0.0.0.0:1881
-    PI_DB=... PI_PORT=1881 python3 server/app.py
+    PI_DB=... PI_AUTH_DB=... PI_PORT=1881 python3 server/app.py
+
+Accounts are stored beside the market database in <market-stem>-accounts.sqlite3
+by default. The first launch imports legacy accounts and active sessions.
 
 Why not FastAPI/Flask: the project requires "runs locally, no extra environment".
 Read-only SQLite + JSON output; stdlib http.server is enough and works on any machine.
 """
+from contextlib import closing
 import argparse
 import hashlib
 import hmac
@@ -91,52 +95,69 @@ def need_date(p, name="date", default=None):
 
 
 # ---------------------------------------------------------------- auth
-# Accounts live in app_user (the service reads with a read-only connection and opens a writable one for account writes);
-# Sessions live in app_session; the token is persisted, so it survives a restart.
+def auth_db_path():
+    configured = os.environ.get("PI_AUTH_DB")
+    if configured:
+        return Path(configured)
+    return DB_PATH.with_name(f"{DB_PATH.stem}-accounts.sqlite3")
+
 
 def rw():
-    c = sqlite3.connect(DB_PATH, timeout=5)
+    c = sqlite3.connect(auth_db_path(), timeout=5)
     c.row_factory = sqlite3.Row
     return c
 
 
-def ensure_user_table(path):
-    """Create/upgrade the account and session tables and seed the default admin (the service itself stays read-only)."""
-    c = sqlite3.connect(path)
-    c.execute("""CREATE TABLE IF NOT EXISTS app_user (
-        username TEXT PRIMARY KEY, salt TEXT, pwd_hash TEXT,
-        display_name TEXT, created_at TEXT, last_login TEXT)""")
-    cols = {r[1] for r in c.execute("PRAGMA table_info(app_user)")}
-    for name, ddl in (("role", "TEXT DEFAULT 'viewer'"),
-                      ("status", "TEXT DEFAULT 'active'")):
-        if name not in cols:
-            c.execute(f"ALTER TABLE app_user ADD COLUMN {name} {ddl}")
-    c.execute("""CREATE TABLE IF NOT EXISTS app_session (
-        token TEXT PRIMARY KEY, username TEXT, created_at INTEGER, expires_at INTEGER)""")
-    c.execute("DELETE FROM app_session WHERE expires_at < ?", (int(time.time()),))
-    row = c.execute("SELECT COUNT(*) FROM app_user").fetchone()[0]
-    if not row:
-        salt = secrets.token_hex(8)
-        pwd = os.environ.get("PI_ADMIN_PASSWORD", "Frozen ELSA 122159")
-        admin_name = ADMIN_USER
-        h = hashlib.pbkdf2_hmac("sha256", pwd.encode(), salt.encode(), 200_000).hex()
-        c.execute("""INSERT INTO app_user
-                     (username, salt, pwd_hash, display_name, created_at, last_login, role, status)
-                     VALUES (?,?,?,?,?,?,?,?)""",
-                  (admin_name, salt, h, "Baoqi Zhang", datetime.now().isoformat(timespec="seconds"),
-                   None, "admin", "active"))
-        print(f"[server] default account created: {admin_name} (password = PI_ADMIN_PASSWORD or built-in default)")
-    else:
-        # migrate the legacy admin name in old databases (sessions too, so logins survive)
-        has_cn = c.execute("SELECT COUNT(*) FROM app_user WHERE username=?",
-                           ("张宝琦",)).fetchone()[0]
-        if has_cn == 0 and c.execute("SELECT COUNT(*) FROM app_user WHERE username='admin'").fetchone()[0]:
-            c.execute("UPDATE app_user SET username=? WHERE username='admin'", ("张宝琦",))
-            c.execute("UPDATE app_session SET username=? WHERE username='admin'", ("张宝琦",))
-        c.execute("UPDATE app_user SET role='admin', status='active', display_name='Baoqi Zhang'"
-                  " WHERE username IN ('张宝琦','admin')")
-    c.commit()
-    c.close()
+def import_legacy_accounts(destination, market_db):
+    with closing(sqlite3.connect(market_db.resolve().as_uri() + "?mode=ro", uri=True)) as source:
+        account_columns = {row[1] for row in source.execute("PRAGMA table_info(app_user)")}
+        if not account_columns:
+            return
+        columns = ("username", "salt", "pwd_hash", "display_name", "created_at", "last_login",
+                   "role", "status", "must_change_password", "password_updated_at")
+        defaults = {"role": "'viewer'", "status": "'active'", "must_change_password": "0"}
+        fields = ", ".join(col if col in account_columns else defaults.get(col, "NULL") for col in columns)
+        destination.executemany(
+            f"INSERT INTO app_user ({', '.join(columns)}) VALUES ({','.join('?' for _ in columns)})",
+            source.execute(f"SELECT {fields} FROM app_user"),
+        )
+        if source.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_session'").fetchone():
+            sessions = source.execute(
+                "SELECT token, username, created_at, expires_at FROM app_session WHERE expires_at>?", (int(time.time()),))
+            destination.executemany("INSERT INTO app_session VALUES (?,?,?,?)", sessions)
+
+
+def ensure_user_table(path, market_db):
+    """Initialize accounts in their own SQLite database, independently of market-data rebuilds."""
+    if path.resolve() == market_db.resolve():
+        raise ValueError("PI_AUTH_DB must point to a separate file from PI_DB")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with closing(sqlite3.connect(path, timeout=10)) as c, c:
+        c.execute("BEGIN IMMEDIATE")
+        c.execute("""CREATE TABLE IF NOT EXISTS app_user (
+            username TEXT PRIMARY KEY, salt TEXT, pwd_hash TEXT, display_name TEXT,
+            created_at TEXT, last_login TEXT, role TEXT DEFAULT 'viewer', status TEXT DEFAULT 'active',
+            must_change_password INTEGER NOT NULL DEFAULT 0, password_updated_at TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS app_session (
+            token TEXT PRIMARY KEY, username TEXT, created_at INTEGER, expires_at INTEGER)""")
+        if not c.execute("SELECT 1 FROM app_user LIMIT 1").fetchone():
+            import_legacy_accounts(c, market_db)
+            if ADMIN_USER != "admin" and not c.execute(
+                "SELECT 1 FROM app_user WHERE username=?", (ADMIN_USER,)
+            ).fetchone():
+                c.execute("UPDATE app_user SET username=? WHERE username='admin'", (ADMIN_USER,))
+                c.execute("UPDATE app_session SET username=? WHERE username='admin'", (ADMIN_USER,))
+            if c.execute("SELECT 1 FROM app_user WHERE username=?", (ADMIN_USER,)).fetchone():
+                c.execute("UPDATE app_user SET role='admin' WHERE username=?", (ADMIN_USER,))
+            elif not c.execute("SELECT 1 FROM app_user WHERE role='admin'").fetchone():
+                salt = secrets.token_hex(16)
+                password = os.environ.get("PI_ADMIN_PASSWORD")
+                if not password:
+                    raise RuntimeError("Set PI_ADMIN_PASSWORD to create the first administrator.")
+                c.execute("""INSERT INTO app_user (username, salt, pwd_hash, display_name, created_at, role)
+                             VALUES (?,?,?,?,?,'admin')""",
+                          (ADMIN_USER, salt, hash_pwd(salt, password), ADMIN_USER, datetime.now().isoformat(timespec="seconds")))
+        c.execute("DELETE FROM app_session WHERE expires_at < ?", (int(time.time()),))
 
 
 def hash_pwd(salt, pwd):
@@ -145,17 +166,14 @@ def hash_pwd(salt, pwd):
 
 def user_public(row):
     return {"username": row["username"], "displayName": row["display_name"],
-            "role": row["role"] or "viewer"}
+            "role": row["role"] or "viewer", "mustChangePassword": bool(row["must_change_password"])}
 
 
-def issue_token(username):
+def issue_token(c, username):
     token = secrets.token_hex(24)
     exp = int(time.time()) + TOKEN_TTL
-    c = rw()
     c.execute("INSERT INTO app_session (token, username, created_at, expires_at) VALUES (?,?,?,?)",
               (token, username, int(time.time()), exp))
-    c.commit()
-    c.close()
     return token, exp
 
 
@@ -164,7 +182,7 @@ def session_user(token):
         return None
     c = rw()
     row = c.execute("""SELECT u.* FROM app_session s JOIN app_user u ON u.username = s.username
-                       WHERE s.token=? AND s.expires_at > ?""", (token, int(time.time()))).fetchone()
+                       WHERE s.token=? AND s.expires_at > ? AND COALESCE(u.status,'active')='active'""", (token, int(time.time()))).fetchone()
     c.close()
     return row
 
@@ -178,80 +196,141 @@ def token_of(handler, body=None):
     return ""
 
 
+def text_field(body, field):
+    value = body.get(field, "")
+    if not isinstance(value, str):
+        raise ApiError(400, "INVALID_PARAM", f"{field} must be text")
+    return value
+
+
+def check_password(password):
+    if not 8 <= len(password) <= 128:
+        raise ApiError(400, "INVALID_PARAM", "Password must be 8–128 characters")
+
+
 def check_register(body):
-    username = (body.get("username") or "").strip()
-    password = body.get("password") or ""
-    display = (body.get("displayName") or "").strip() or username
-    if not (3 <= len(username) <= 20) or not all(ch.isalnum() or ch == "_" for ch in username):
-        raise ApiError(400, "INVALID_PARAM", "Username must be 3-20 letters, digits or underscores")
-    if len(password) < 8:
-        raise ApiError(400, "INVALID_PARAM", "Password must be at least 8 characters")
+    username = text_field(body, "username").strip()
+    password = text_field(body, "password")
+    display = text_field(body, "displayName").strip() or username
+    if (not 3 <= len(username) <= 20 or username.casefold() == "admin"
+            or not all(ch.isalnum() or ch == "_" for ch in username)):
+        raise ApiError(400, "INVALID_PARAM", "Use 3–20 letters, digits or underscores for an available username")
+    check_password(password)
     if len(display) > 20:
         raise ApiError(400, "INVALID_PARAM", "Display name must be 20 characters or fewer")
     return username, password, display
 
 
-def do_login(body):
-    username = canon_user(body.get("username"))
-    password = body.get("password") or ""
-    c = rw()
-    row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
-    if not row or not hmac.compare_digest(hash_pwd(row["salt"], password), row["pwd_hash"]):
-        c.close()
-        raise ApiError(401, "AUTH_FAILED", "Incorrect username or password")
-    if (row["status"] or "active") != "active":
-        c.close()
-        raise ApiError(403, "ACCOUNT_DISABLED", "This account is disabled, please contact the administrator")
-    c.execute("UPDATE app_user SET last_login=? WHERE username=?",
-              (datetime.now().isoformat(timespec="seconds"), username))
-    c.commit()
-    row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
-    c.close()
-    token, exp = issue_token(username)
+def sign_in_result(c, row):
+    token, exp = issue_token(c, row["username"])
     return {"success": True, "token": token, "expiresAt": exp, "user": user_public(row)}
+
+
+def do_login(body):
+    username = canon_user(text_field(body, "username"))
+    password = text_field(body, "password")
+    with closing(rw()) as c, c:
+        row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
+        if len(password) > 128 or not row or not hmac.compare_digest(hash_pwd(row["salt"], password), row["pwd_hash"]):
+            raise ApiError(401, "AUTH_FAILED", "Incorrect username or password")
+        updated = c.execute("""UPDATE app_user SET last_login=?
+                           WHERE username=? AND pwd_hash=? AND COALESCE(status,'active')='active'""",
+                            (datetime.now().isoformat(timespec="seconds"), username, row["pwd_hash"]))
+        if not updated.rowcount:
+            if (row["status"] or "active") != "active":
+                raise ApiError(403, "ACCOUNT_DISABLED", "This account is disabled")
+            raise ApiError(401, "AUTH_FAILED", "Sign in again with your current password")
+        return sign_in_result(c, row)
+
+
+def create_user(c, body, temporary=False):
+    username, password, display = check_register(body)
+    salt = secrets.token_hex(16)
+    try:
+        c.execute("""INSERT INTO app_user
+                  (username, salt, pwd_hash, display_name, created_at, role, status, must_change_password, password_updated_at)
+                  VALUES (?,?,?,?,?,'viewer','active',?,?)""",
+                  (username, salt, hash_pwd(salt, password), display, datetime.now().isoformat(timespec="seconds"),
+                   int(temporary), datetime.now().isoformat(timespec="seconds")))
+    except sqlite3.IntegrityError:
+        raise ApiError(409, "USER_EXISTS", "This username is already taken") from None
+    return c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
 
 
 def do_register(body):
     if not ALLOW_REGISTER:
         raise ApiError(403, "REGISTER_CLOSED", "Registration is closed on this machine (PI_ALLOW_REGISTER=0)")
-    username, password, display = check_register(body)
-    salt = secrets.token_hex(8)
-    c = rw()
-    if c.execute("SELECT 1 FROM app_user WHERE username=?", (username,)).fetchone():
-        c.close()
-        raise ApiError(409, "USER_EXISTS", "This username is already taken")
-    c.execute("""INSERT INTO app_user
-                 (username, salt, pwd_hash, display_name, created_at, last_login, role, status)
-                 VALUES (?,?,?,?,?,?,?,?)""",
-              (username, salt, hash_pwd(salt, password), display,
-               datetime.now().isoformat(timespec="seconds"), None, "viewer", "active"))
-    c.commit()
-    row = c.execute("SELECT * FROM app_user WHERE username=?", (username,)).fetchone()
-    c.close()
-    token, exp = issue_token(username)
-    return {"success": True, "token": token, "expiresAt": exp, "user": user_public(row)}
+    with closing(rw()) as c, c:
+        return sign_in_result(c, create_user(c, body))
 
 
 def do_change_password(body, handler):
     row = session_user(token_of(handler, body))
     if not row:
         raise ApiError(401, "AUTH_REQUIRED", "Please sign in first")
-    old = body.get("oldPassword") or ""
-    new = body.get("newPassword") or ""
-    if not hmac.compare_digest(hash_pwd(row["salt"], old), row["pwd_hash"]):
+    old = text_field(body, "oldPassword")
+    new = text_field(body, "newPassword")
+    if len(old) > 128 or not hmac.compare_digest(hash_pwd(row["salt"], old), row["pwd_hash"]):
         raise ApiError(401, "AUTH_FAILED", "Current password is incorrect")
-    if len(new) < 8:
-        raise ApiError(400, "INVALID_PARAM", "New password must be at least 8 characters")
-    salt = secrets.token_hex(8)
-    c = rw()
-    c.execute("UPDATE app_user SET salt=?, pwd_hash=? WHERE username=?",
-              (salt, hash_pwd(salt, new), row["username"]))
-    c.execute("DELETE FROM app_session WHERE username=?", (row["username"],))
-    c.commit()
-    c.close()
-    token, exp = issue_token(row["username"])
-    return {"success": True, "token": token, "expiresAt": exp, "message": "Password updated; other devices have been signed out"}
+    check_password(new)
+    if old == new:
+        raise ApiError(400, "INVALID_PARAM", "Choose a password different from the current one")
+    salt = secrets.token_hex(16)
+    pwd = hash_pwd(salt, new)
+    with closing(rw()) as c, c:
+        result = c.execute("""UPDATE app_user SET salt=?, pwd_hash=?, must_change_password=0, password_updated_at=?
+                          WHERE username=? AND pwd_hash=?""",
+                           (salt, pwd, datetime.now().isoformat(timespec="seconds"), row["username"], row["pwd_hash"]))
+        if not result.rowcount:
+            raise ApiError(401, "AUTH_REQUIRED", "Password changed in another session. Sign in again.")
+        c.execute("DELETE FROM app_session WHERE username=?", (row["username"],))
+        current = c.execute("SELECT * FROM app_user WHERE username=?", (row["username"],)).fetchone()
+        return sign_in_result(c, current)
 
+
+def require_admin(handler):
+    row = session_user(token_of(handler))
+    if not row:
+        raise ApiError(401, "AUTH_REQUIRED", "Please sign in first")
+    if row["role"] != "admin" or row["must_change_password"]:
+        raise ApiError(403, "ADMIN_REQUIRED", "Administrator access is required")
+    return row
+
+
+def list_users(handler):
+    require_admin(handler)
+    with closing(rw()) as c, c:
+        return {"success": True, "users": [
+            {**user_public(row), "status": row["status"], "createdAt": row["created_at"], "lastLogin": row["last_login"]}
+            for row in c.execute("SELECT * FROM app_user ORDER BY username COLLATE NOCASE")
+        ]}
+
+
+def admin_create_user(body, handler):
+    require_admin(handler)
+    with closing(rw()) as c, c:
+        return {"success": True, "user": user_public(create_user(c, body, temporary=True))}
+
+
+def admin_reset_password(body, handler):
+    require_admin(handler)
+    username = text_field(body, "username").strip()
+    password = text_field(body, "password")
+    check_password(password)
+    salt = secrets.token_hex(16)
+    pwd = hash_pwd(salt, password)
+    with closing(rw()) as c, c:
+        row = c.execute("SELECT role, salt, pwd_hash FROM app_user WHERE username=?", (username,)).fetchone()
+        if not row:
+            raise ApiError(404, "USER_NOT_FOUND", "Account not found")
+        if row["role"] == "admin":
+            raise ApiError(403, "INVALID_PARAM", "Administrators change their own passwords in account settings")
+        if hmac.compare_digest(hash_pwd(row["salt"], password), row["pwd_hash"]):
+            raise ApiError(400, "INVALID_PARAM", "Choose a different temporary password")
+        c.execute("""UPDATE app_user SET salt=?, pwd_hash=?, must_change_password=1, password_updated_at=?
+                  WHERE username=?""", (salt, pwd, datetime.now().isoformat(timespec="seconds"), username))
+        c.execute("DELETE FROM app_session WHERE username=?", (username,))
+    return {"success": True}
 
 # ---------------------------------------------------------------- data queries
 
@@ -481,8 +560,6 @@ def api_load(p):
 
 def api_forecast_multi(p):
     run = p.get("runDate")
-    if run and not one("SELECT 1 FROM forecast_multi WHERE run_date=? LIMIT 1", (run,)):
-        run = None
     if not run:
         row = one("SELECT MAX(run_date) FROM forecast_multi")
         run = row[0] if row else None
@@ -505,7 +582,11 @@ def api_forecast_multi(p):
 
 def api_forecast_ten(p):
     run = p.get("runDate")
-    if not run:
+    if run:
+        requested = need_date({"date": run})
+        row = one("SELECT MAX(run_date) FROM forecast_ten WHERE run_date<=? AND substr(run_date,1,7)=?", (requested, requested[:7]))
+        run = row[0] if row else None
+    else:
         row = one("SELECT MAX(run_date) FROM forecast_ten")
         run = row[0] if row else None
     if not run:
@@ -550,7 +631,7 @@ def api_forecast_similar(p):
         run = row[0] if row else None
     if not run:
         raise ApiError(404, "NO_DATA", "No similar-day records in the database")
-    rows = q("SELECT * FROM similar_day WHERE run_date=? ORDER BY rank", (run,))
+    rows = q("SELECT DISTINCT * FROM similar_day WHERE run_date=? ORDER BY rank, date", (run,))
     if not rows:
         raise ApiError(404, "NO_DATA", f"No similar days for run {run}")
     return {"success": True, "runDate": run, "ranking": [dict(r) for r in rows]}
@@ -663,8 +744,66 @@ def api_report_daily(p):
 
 
 
+def map_data_root():
+    configured = os.environ.get("PI_DATA_ROOT")
+    if configured:
+        return Path(configured) / "01_地图"
+    table = one("SELECT 1 FROM sqlite_master WHERE type='table' AND name='etl_run'")
+    stored = one("SELECT source_root FROM etl_run ORDER BY finished_at DESC LIMIT 1") if table else None
+    if stored and stored["source_root"]:
+        root = Path(stored["source_root"]) / "01_地图"
+        if root.is_dir():
+            return root
+    return HOME / "Desktop" / "分类数据" / "datasets_四类" / "01_地图"
+
+
+def api_map_history(p):
+    day = need_date(p)
+    root = map_data_root()
+    def read_snapshot(folder, prefix):
+        path = root / folder / f"{prefix}_{day}.json"
+        try:
+            with path.open(encoding="utf-8-sig") as source:
+                document = json.load(source)
+                return document["data"], document.get("meta", {}).get("数据性质")
+        except FileNotFoundError:
+            return None, None
+
+    dist, price_nature = read_snapshot("06_节点电价分布", "distribution")
+    status, unit_nature = read_snapshot("02_机组状态", "status")
+    if dist:
+        axis = dist["timeAxis"]
+        nodes = [
+            {**{key: node[key] for key in ("name", "voltage", "city", "region", "congested")},
+             "lng": node["longitude"], "lat": node["latitude"],
+             "da": node["price"]["日前"], "rt": node["price"]["实时"]}
+            for node in dist["nodes"]
+        ]
+    else:
+        rows = q("""SELECT n.name, n.city, n.region, n.voltage, n.lng, n.lat,
+                           d.congested, p.point, p.price
+                    FROM node_price p JOIN node n ON n.name=p.node
+                    JOIN node_day_stat d ON d.node=p.node AND d.date=p.date
+                    WHERE p.date=? ORDER BY n.name, p.point""", (day,))
+        grouped = {}
+        for row in rows:
+            node = grouped.setdefault(row["name"], {
+                **{key: row[key] for key in ("name", "city", "region", "voltage", "lng", "lat", "congested")},
+                "da": [None] * 96, "rt": None,
+            })
+            node["da"][row["point"] - 1] = row["price"]
+        if not grouped:
+            raise ApiError(404, "NO_DATA", f"No node prices for {day}")
+        nodes = list(grouped.values())
+        axis = [f"{minutes // 60:02d}:{minutes % 60:02d}" for minutes in range(15, 1441, 15)]
+    return {"success": True, "date": day, "timeAxis": axis,
+            "hasRealTime": bool(dist), "priceNature": price_nature, "unitNature": unit_nature,
+            "nodes": nodes, "units": status["units"] if status else None}
+
+
 ROUTES = {
     "/api/health": api_health,
+    "/api/map/history": api_map_history,
     "/api/meta/catalog": api_catalog,
     "/api/meta/dates": api_days,
     "/api/meta/day": api_day,
@@ -749,6 +888,12 @@ class Handler(BaseHTTPRequestHandler):
                     "code": "AUTH_REQUIRED", "message": "Not signed in, or the session has expired"}})
             return self._send(200, {"success": True, "user": user_public(row)})
 
+        if u.path == "/api/admin/users":
+            try:
+                return self._send(200, list_users(self))
+            except ApiError as e:
+                return self._send(e.status, {"success": False, "error": {"code": e.code, "message": e.message}})
+
         fn = ROUTES.get(u.path)
         if fn:
             try:
@@ -774,6 +919,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"success": False, "error": {
                 "code": "INVALID_PAYLOAD", "message": "Request body is not valid JSON"}})
         try:
+            if not isinstance(body, dict):
+                raise ApiError(400, "INVALID_PAYLOAD", "Expected a JSON object")
+            if u.path == "/api/admin/users":
+                return self._send(201, admin_create_user(body, self))
+            if u.path == "/api/admin/users/reset-password":
+                return self._send(200, admin_reset_password(body, self))
             if u.path == "/api/auth/login":
                 return self._send(200, do_login(body))
             if u.path == "/api/auth/register":
@@ -808,7 +959,9 @@ def main():
     if not DB_PATH.exists():
         print(f"[server] database not found: {DB_PATH} - run python3 etl/build_db.py first")
         sys.exit(1)
-    ensure_user_table(DB_PATH)
+    account_db = auth_db_path()
+    ensure_user_table(account_db, DB_PATH)
+    print(f"[server] accounts database {account_db}")
     srv = ThreadingHTTPServer((args.host, PORT), Handler)
     print(f"[server] database {DB_PATH} ({DB_PATH.stat().st_size / 1024 / 1024:.0f} MB)")
     print(f"[server] listening on http://{args.host}:{PORT}  {len(ROUTES)} data endpoints + 4 auth endpoints")

@@ -3,8 +3,8 @@
 //
 // /api/summary is not part of the contract, so there is no wrapper for it.
 
-import { get, post } from './client';
-import { USE_MOCK, USE_DEVICE_MOCK } from '../config';
+import { get, request } from './client';
+import { USE_MOCK, USE_DEVICE_MOCK, DEVICE_API_BASE_URL } from '../config';
 import { mockApi } from './mockServer';
 import { clamp } from '../utils/format';
 
@@ -17,22 +17,22 @@ export function fetchHealth() {
 // 2. GET /api/device/status
 export function fetchDeviceStatus() {
   if (USE_MOCK || USE_DEVICE_MOCK) return mockApi.deviceStatus();
-  return get('/api/device/status');
+  return request('/api/device', { baseUrl: DEVICE_API_BASE_URL });
 }
 
 // 3. GET /api/device/log?limit=1..50 - command log, newest first
 export function fetchCommandLog(limit = 20) {
   const n = clamp(Number(limit) || 20, 1, 50);
   if (USE_MOCK || USE_DEVICE_MOCK) return mockApi.deviceLog(n);
-  return get('/api/device/log', { limit: n });
+  return request('/api/device/log', { query: { limit: n }, baseUrl: DEVICE_API_BASE_URL });
 }
 
 // 4. POST /api/device/command - the only write endpoint
 //    Body is { command, value }; chargeInLowPrice omits value.
-export function sendCommand(command, value) {
+export function sendCommand(command, value, actor) {
   if (USE_MOCK || USE_DEVICE_MOCK) return mockApi.command(command, value);
-  const body = command === 'chargeInLowPrice' ? { command } : { command, value };
-  return post('/api/device/command', body);
+  const body = { command, value, actor };
+  return request('/api/device/command', { method: 'POST', body, baseUrl: DEVICE_API_BASE_URL });
 }
 
 // 5. GET /api/map/nodes?date=&priceType= —— 节点电价

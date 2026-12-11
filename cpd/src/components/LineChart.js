@@ -8,8 +8,9 @@
 // 5. Multiple series, so Supply can show load and wind together.
 
 import React, { useMemo, useState } from 'react';
-import { StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import Svg, { Circle, Defs, G, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
+import GlassSurface from './GlassSurface';
 import { appConfig } from '../theme';
 import { clamp, num } from '../utils/format';
 
@@ -41,6 +42,7 @@ export default function LineChart({
   // Fall back to the window width when onLayout has not fired yet (web first paint).
   const width = measured || Math.max(240, win.width - 72);
   const [scrub, setScrub] = useState(null);
+  const [tipY, setTipY] = useState(12);
 
   const count = series.reduce((max, s) => Math.max(max, (s.data || []).length), 0);
 
@@ -74,10 +76,18 @@ export default function LineChart({
     return PAD.top + innerH - ratio * innerH;
   };
 
-  const buildPath = (data) =>
-    (data || [])
-      .map((v, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(2)},${yAt(v).toFixed(2)}`)
-      .join(' ');
+  const buildPath = (data) => {
+    let drawing = false;
+    return (data || []).map((value, index) => {
+      if (!Number.isFinite(value)) {
+        drawing = false;
+        return '';
+      }
+      const start = drawing ? 'L' : 'M';
+      drawing = true;
+      return start + xAt(index).toFixed(2) + ',' + yAt(value).toFixed(2);
+    }).join(' ');
+  };
 
   const bandPath = useMemo(() => {
     if (!band || !band.upper || !band.lower) return '';
@@ -108,7 +118,7 @@ export default function LineChart({
   const gradId = `area-${(single && single.color ? single.color : '#4C8DFF').replace('#', '')}`;
 
   const areaPath = useMemo(() => {
-    if (!single || !single.data || single.data.length < 2) return '';
+    if (!single || !single.data || single.data.length < 2 || !single.data.every(Number.isFinite)) return '';
     const base = yAt(scale ? scale.min : 0);
     const line = single.data.map((v, i) => `${i === 0 ? 'M' : 'L'}${xAt(i).toFixed(2)},${yAt(v).toFixed(2)}`).join(' ');
     return `${line} L${xAt(single.data.length - 1).toFixed(2)},${base.toFixed(2)} L${xAt(0).toFixed(2)},${base.toFixed(2)} Z`;
@@ -116,7 +126,14 @@ export default function LineChart({
 
   const onTouch = (event) => {
     if (!showScrub || !innerW || count < 2) return;
-    const x = event.nativeEvent.locationX;
+    const x = Platform.OS === 'web' && event.currentTarget?.getBoundingClientRect
+      ? event.clientX - event.currentTarget.getBoundingClientRect().left
+      : event.nativeEvent.locationX;
+    const y = Platform.OS === 'web' && event.currentTarget?.getBoundingClientRect
+      ? event.clientY - event.currentTarget.getBoundingClientRect().top
+      : event.nativeEvent.locationY;
+    if (!Number.isFinite(x)) return;
+    if (Number.isFinite(y)) setTipY(Math.round(y / 4) * 4);
     const ratio = clamp((x - PAD.left) / innerW, 0, 1);
     setScrub(Math.round(ratio * (count - 1)));
   };
@@ -157,6 +174,7 @@ export default function LineChart({
 
       <View
         style={{ height }}
+        {...(Platform.OS === 'web' ? { onMouseMove: onTouch, onMouseDown: onTouch, onMouseLeave: () => setScrub(null) } : {})}
         onStartShouldSetResponder={() => showScrub}
         onMoveShouldSetResponder={() => showScrub}
         onResponderGrant={onTouch}
@@ -164,7 +182,7 @@ export default function LineChart({
         onResponderRelease={() => setScrub(null)}
         onResponderTerminate={() => setScrub(null)}
       >
-        <Svg width={width} height={height}>
+        <Svg pointerEvents="none" width={width} height={height}>
             <Defs>
               <LinearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
                 <Stop offset="0" stopColor={single ? single.color : colors.primary} stopOpacity="0.28" />
@@ -228,7 +246,7 @@ export default function LineChart({
                   strokeWidth={1}
                   strokeDasharray="4 3"
                 />
-                {series.map((s) => (
+                {series.filter((s) => Number.isFinite(s.data?.[readout])).map((s) => (
                   <Circle
                     key={`dot-${s.key || s.label}`}
                     cx={xAt(readout)}
@@ -242,18 +260,36 @@ export default function LineChart({
               </G>
             ) : null}
           </Svg>
+        {readout !== null && (
+          <View pointerEvents="none" accessibilityLabel="Chart values" style={[styles.tooltip,
+            { left: clamp(xAt(readout) > width * 0.55 ? xAt(readout) - 178 : xAt(readout) + 10, 0, Math.max(0, width - 168)),
+              top: clamp(tipY - 24, 4, Math.max(4, height - 43 - 17 * series.length)) }]}>
+            <GlassSurface radius={12} strong />
+            <Text style={styles.tipTitle}>{labels[readout] || 'Point ' + (readout + 1)}</Text>
+            {series.filter(item => Number.isFinite(item.data?.[readout])).map(item => (
+              <Text key={item.key || item.label} style={styles.tipValue}>
+                {item.label ? item.label + ': ' : ''}{num(item.data[readout], digits)} {yUnit}
+              </Text>
+            ))}
+          </View>
+        )}
       </View>
 
       <View style={styles.axisFoot}>
         <Text style={styles.axisFootText}>{yUnit}</Text>
-        <Text style={styles.axisFootText}>{showScrub ? 'press and hold' : ''}</Text>
+        <Text style={styles.axisFootText}>{showScrub ? (Platform.OS === 'web' ? 'Hover to inspect' : 'Touch to inspect') : ''}</Text>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  emptyBox: { alignItems: 'center', justifyContent: 'center' },
+  tooltip: { position: 'absolute', width: 168, borderRadius: 12, padding: 8, borderWidth: 1,
+    backgroundColor: '#e5f1fbe8', borderColor: '#ffffff', shadowColor: '#6483ae', shadowRadius: 10,
+    shadowOpacity: 0.32, shadowOffset: { width: 0, height: 3 }, elevation: 4 },
+  tipTitle: { color: '#142c4e', fontSize: 12, fontWeight: '800' },
+  tipValue: { color: '#28496e', fontSize: 10, marginTop: 3 },
+  emptyBox: { justifyContent: 'center', alignItems: 'center' },
   emptyText: { color: colors.muted, fontSize: fontSize.small },
   readoutRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', minHeight: 18, marginBottom: 2 },
   readoutTime: { color: colors.text, fontSize: fontSize.small, fontWeight: '700', marginRight: 10 },

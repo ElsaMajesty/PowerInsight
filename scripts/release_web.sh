@@ -27,7 +27,6 @@ Manual three steps:
 2. python3 server/app.py        # default http://127.0.0.1:1881
 3. open http://127.0.0.1:1881
 
-Account: 张宝琦      Password: Frozen ELSA 122159
 TXT
 
 ( cd dist && zip -qrX "powerinsight-web-$VER.zip" "powerinsight-web-$VER" -x '*.DS_Store' )

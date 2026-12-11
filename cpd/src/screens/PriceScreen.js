@@ -7,6 +7,7 @@ import useApi from '../hooks/useApi';
 import { useApp } from '../context/AppContext';
 import LineChart from '../components/LineChart';
 import Segmented from '../components/Segmented';
+import { useMarketWindow } from '../utils/marketClock';
 import DateField from '../components/DateField';
 import { Card, Row, Kpi, KpiRow } from '../components/Card';
 import { Screen, PageHeader, Loading, ErrorState, Banner } from '../components/ScreenState';
@@ -32,15 +33,20 @@ const POINTS = [
 ];
 
 export default function PriceScreen() {
-  const { date, setDate, availableDates } = useApp();
+  const { date: dashboardDate, availableDates } = useApp();
+  const [selectedDate, setDate] = useState('');
+  const window = useMarketWindow(availableDates);
+  const requestedDate = selectedDate || dashboardDate;
+  const date = window.includes(requestedDate) ? requestedDate : window.dates.at(-1) || requestedDate;
+  const fullDay = window.complete(date);
   const [category, setCategory] = useState('All');
   const [priceType, setPriceType] = useState('da');
   const [points, setPoints] = useState(96);
 
-  const spot = useApi(() => fetchSpot(date, points), [date, points]);
-  const spread = useApi(() => fetchSpread(date), [date]);
+  const spot = useApi(() => fetchSpot(date, points), [date, points], { clearOnLoad: true });
+  const spread = useApi(() => fetchSpread(date), [date], { clearOnLoad: true });
   const month = date ? date.slice(0, 7) : '';
-  const trade = useApi(() => fetchTrade(month), [month]);
+  const trade = useApi(() => fetchTrade(month), [month], { clearOnLoad: true });
 
   const block = useMemo(() => {
     const s = spot.data && spot.data.series;
@@ -57,25 +63,26 @@ export default function PriceScreen() {
     return list.map((p) => p.spread);
   }, [spread.data]);
 
-  const tradeSummary = (trade.data && trade.data.summary) || null;
+  const shownPoints = window.count(date, points);
+  const priceTimes = points === 24
+    ? Array.from({ length: Math.min(shownPoints, block?.values.length || 0) }, (_, i) => String(i + 1).padStart(2, '0') + ':00')
+    : (block?.times || []).slice(0, shownPoints);
+  const spreadPoints = window.count(date);
+  const completeMonth = window.monthComplete(month);
+  const fused = (trade.data?.fused || []).filter(row => window.complete(row.date));
+  const tradeSummary = completeMonth && trade.data?.summary;
 
-  if (!spot.data) {
-    return spot.error ? (
-      <ErrorState error={spot.error} onRetry={spot.reload} />
-    ) : (
-      <Loading text="Loading the price curve…" />
-    );
-  }
 
   return (
     <Screen onRefresh={spot.refresh} refreshing={spot.refreshing}>
       <PageHeader
         title="Spot prices"
-        subtitle={`${date} · ${points} pts · ${spot.data.unit}`}
-        right={<DateField value={date} onChange={setDate} availableDates={availableDates} />}
+        subtitle={`${date} · ${shownPoints} pts · ${spot.data?.unit || 'CNY/MWh'}`}
+        right={<DateField value={date} onChange={setDate} availableDates={window.dates} window={window} />}
       />
 
-      {spot.error ? (
+      {!spot.data && (spot.error ? <ErrorState error={spot.error} onRetry={spot.reload} /> : <Loading text="Loading the price curve…" />)}
+      {spot.error && spot.data ? (
         <Banner tone="warn" title="Refresh failed, showing the previous data">
           {spot.error.code === 'NO_DATA' ? 'No data for that date, try another day.' : spot.error.message}
         </Banner>
@@ -87,9 +94,9 @@ export default function PriceScreen() {
 
       <Card
         title="Clearing price"
-        subtitle={`${category} · ${priceType === 'da' ? 'Day-ahead' : 'Real-time'} · ${spot.data.unit}`}
+        subtitle={`${category} · ${priceType === 'da' ? 'Day-ahead' : 'Real-time'} · ${spot.data?.unit || 'CNY/MWh'}`}
         right={
-          summary ? (
+          fullDay && summary ? (
             <Text style={styles.badge}>
               Early {num(summary.morning_price, 0)} / evening {num(summary.evening_price, 0)}
             </Text>
@@ -102,17 +109,17 @@ export default function PriceScreen() {
               key: 'price',
               label: priceType === 'da' ? 'Day-ahead price' : 'Real-time price',
               color: priceType === 'da' ? colors.primary : colors.accent,
-              data: block ? block.values : [],
+              data: block ? block.values.slice(0, shownPoints) : [],
             },
           ]}
-          labels={block ? block.times : []}
+          labels={priceTimes}
           height={200}
           digits={1}
           yUnit="CNY/MWh"
         />
       </Card>
 
-      {summary ? (
+      {fullDay && summary ? (
         <Card title="Today's trade" subtitle={`${category} · MWh / CNY/MWh`}>
           <KpiRow>
             <Kpi label="DA average" value={num(summary.da_price, 1)} unit="CNY/MWh" />
@@ -129,16 +136,16 @@ export default function PriceScreen() {
       {spread.data ? (
         <Card
           title="Day-ahead − real-time spread"
-          subtitle={`positive ${spread.data.stats.positive} pts · negative ${spread.data.stats.negative} pts`}
-          right={
+          subtitle={fullDay ? `positive ${spread.data.stats.positive} pts · negative ${spread.data.stats.negative} pts` : undefined}
+          right={fullDay && (
             <Text style={styles.badge}>
               Range {num(spread.data.stats.min, 1)} ~ {num(spread.data.stats.max, 1)}
             </Text>
-          }
+          )}
         >
           <LineChart
-            series={[{ key: 'spread', label: 'Spread', color: colors.accent, data: spreadSeries }]}
-            labels={spread.data.series.map((p) => p.time)}
+            series={[{ key: 'spread', label: 'Spread', color: colors.accent, data: spreadSeries.slice(0, spreadPoints) }]}
+            labels={spread.data.series.slice(0, spreadPoints).map((p) => p.time)}
             height={150}
             digits={1}
             zeroBased
@@ -171,7 +178,7 @@ export default function PriceScreen() {
         </Card>
       ) : null}
 
-      {trade.data && trade.data.fused && trade.data.fused.length ? (
+      {fused.length ? (
         <Card title="Daily blended trade" subtitle="Daily volume (MWh) and weighted average price for the month">
           <LineChart
             series={[
@@ -179,10 +186,10 @@ export default function PriceScreen() {
                 key: 'vol',
                 label: 'Volume',
                 color: colors.primary,
-                data: trade.data.fused.map((f) => f.volume),
+                data: fused.map((f) => f.volume),
               },
             ]}
-            labels={trade.data.fused.map((f) => f.date.slice(5))}
+            labels={fused.map((f) => f.date.slice(5))}
             height={150}
             digits={0}
             yUnit="MWh"
@@ -193,10 +200,10 @@ export default function PriceScreen() {
                 key: 'px',
                 label: 'Weighted average',
                 color: colors.accent,
-                data: trade.data.fused.map((f) => f.weighted_avg),
+                data: fused.map((f) => f.weighted_avg),
               },
             ]}
-            labels={trade.data.fused.map((f) => f.date.slice(5))}
+            labels={fused.map((f) => f.date.slice(5))}
             height={130}
             digits={1}
             yUnit="CNY/MWh"

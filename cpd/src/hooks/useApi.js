@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useIsFocused } from '@react-navigation/native';
 
 export default function useApi(fetcher, deps = [], options = {}) {
-  const { pollMs = 0, skip = false } = options;
+  const { pollMs = 0, skip = false, clearOnLoad = false } = options;
   const [state, setState] = useState({ data: null, error: null, loading: true, refreshing: false });
 
   const focused = useIsFocused();
@@ -33,6 +33,7 @@ export default function useApi(fetcher, deps = [], options = {}) {
       if (mode !== 'silent') {
         setState((s) => ({
           ...s,
+          data: mode === 'load' && clearOnLoad ? null : s.data,
           loading: mode === 'load',
           refreshing: mode === 'refresh',
           error: mode === 'load' ? null : s.error,

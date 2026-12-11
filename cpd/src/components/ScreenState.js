@@ -85,11 +85,11 @@ export function Banner({ tone = 'info', title, children }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: colors.bg },
+  screen: { flex: 1 },
   header: { flexDirection: 'row', alignItems: 'flex-start', marginBottom: spacing.md },
   h1: { color: colors.text, fontSize: fontSize.h1, fontWeight: '700', letterSpacing: 0.3 },
   sub: { color: colors.muted, fontSize: fontSize.caption + 1, marginTop: 4, lineHeight: 16 },
-  center: { flex: 1, justifyContent: 'center', alignItems: 'flex-start', backgroundColor: colors.bg, paddingHorizontal: spacing.xl, paddingVertical: spacing.xl },
+  center: { flex: 1, justifyContent: 'center', alignItems: 'flex-start', paddingHorizontal: spacing.xl, paddingVertical: spacing.xl },
   centerText: { color: colors.muted, fontSize: fontSize.body, marginTop: spacing.sm + 2 },
   errTitle: { color: colors.bad, fontSize: fontSize.title, fontWeight: '600', marginBottom: spacing.sm },
   errDetail: { color: colors.textDim, fontSize: fontSize.small, marginBottom: spacing.xs },

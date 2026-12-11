@@ -463,6 +463,8 @@ def ingest_forecast(conn, days):
     n = 0
     for d in days:
         p = root / "01_预测结果" / "多日" / f"forecast_multi_{d}.json"
+        if not p.exists():
+            p = root / "01_电价预测" / p.name
         data = load_json(p) if p.exists() else None
         if data:
             axis = data.get("timeAxis") or []
@@ -491,10 +493,16 @@ def ingest_forecast(conn, days):
     return f"多日预测 {n} 行"
 
 
+def forecast_files(root, period, pattern):
+    files = {p.name: p for p in (root / "01_电价预测").glob(pattern)}
+    files.update({p.name: p for p in (root / "01_预测结果" / period).glob(pattern)})
+    return [files[name] for name in sorted(files)]
+
+
 def ingest_forecast_month(conn):
     root = DATA_ROOT / C04
     cur = conn.cursor()
-    for p in sorted((root / "01_预测结果" / "旬度").glob("forecast_ten_*.json")):
+    for p in forecast_files(root, "旬度", "forecast_ten_*.json"):
         data = load_json(p)
         if not data:
             continue
@@ -509,7 +517,7 @@ def ingest_forecast_month(conn):
             (rd, r.get("date"), r.get("early"), r.get("noon"), r.get("evening"), r.get("arithMean"))
             for r in data.get("rows") or []])
 
-    for p in sorted((root / "01_预测结果" / "月度").glob("forecast_month_*.json")):
+    for p in forecast_files(root, "月度", "forecast_month_*.json"):
         data = load_json(p)
         if not data:
             continue

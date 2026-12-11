@@ -1,6 +1,7 @@
 // 通用卡片与指标（负责人：M4）
 import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import GlassSurface from './GlassSurface';
 import { appConfig } from '../theme';
 
 const { colors, radius, spacing, fontSize } = appConfig;
@@ -8,6 +9,7 @@ const { colors, radius, spacing, fontSize } = appConfig;
 export function Card({ title, subtitle, right, children, style }) {
   return (
     <View style={[styles.card, style]}>
+      <GlassSurface radius={radius} />
       {(title || right) && (
         <View style={styles.cardHead}>
           <View style={{ flex: 1 }}>
@@ -54,7 +56,7 @@ export function KpiRow({ children }) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: colors.card,
+    backgroundColor: 'rgba(247,251,255,0.42)',
     borderRadius: radius,
     borderWidth: 1,
     borderColor: colors.border,

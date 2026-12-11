@@ -1,6 +1,4 @@
-// Sign-in / register screen.
-// Light theme, layered visuals: drifting light orbs, a price sparkline drawn from the
-// 96-point day shape, a breathing status badge and three stat cards.
+// Sign-in screen.
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Animated,
@@ -16,124 +14,70 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import Svg, { Circle, Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import { appConfig } from '../theme';
+import useReducedMotion from '../hooks/useReducedMotion';
+import GlassSurface from '../components/GlassSurface';
+import AuroraBackground from '../components/AuroraBackground';
 import { useAuth } from '../context/AuthContext';
-import { DATA_API_BASE_URL } from '../config';
+import { getServerHost, saveServerHost } from '../config';
 import { describeError } from '../api/client';
 
-const { colors, spacing, radius, fontSize, radiusSm } = appConfig;
-
-// 96-point day shape, normalised to 0..1, mapped into the sparkline viewport.
-const SHAPE = [
-  0.28, 0.24, 0.22, 0.21, 0.2, 0.21, 0.25, 0.33, 0.46, 0.6, 0.68, 0.64, 0.52,
-  0.4, 0.34, 0.31, 0.3, 0.32, 0.38, 0.5, 0.62, 0.71, 0.76, 0.72, 0.6, 0.46,
-  0.36, 0.3, 0.27, 0.26, 0.27, 0.3, 0.38, 0.5, 0.58, 0.62, 0.6, 0.54, 0.46,
-  0.4, 0.36, 0.34, 0.35, 0.4, 0.5, 0.63, 0.74, 0.82, 0.86, 0.8, 0.68, 0.54,
-  0.42, 0.34, 0.3, 0.29, 0.3, 0.34, 0.42, 0.52, 0.6, 0.64, 0.62, 0.56, 0.5,
-  0.44, 0.4, 0.37, 0.36, 0.37, 0.4, 0.45, 0.5, 0.54, 0.56, 0.55, 0.52, 0.48,
-  0.42, 0.36, 0.32, 0.3, 0.29, 0.3, 0.34, 0.4, 0.46, 0.5, 0.52, 0.5, 0.46,
-  0.42, 0.38, 0.36, 0.35, 0.36, 0.38,
-];
-
-const CHART_W = 264;
-const CHART_H = 68;
-
-function buildPath() {
-  const step = CHART_W / (SHAPE.length - 1);
-  let line = '';
-  SHAPE.forEach((v, i) => {
-    const x = i * step;
-    const y = CHART_H - 10 - v * (CHART_H - 20);
-    line += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)} `;
-  });
-  return line.trim();
-}
-
-const LINE = buildPath();
-const AREA = `${LINE} L${CHART_W},${CHART_H} L0,${CHART_H} Z`;
+const { colors, spacing, fontSize, radiusSm } = appConfig;
 
 export default function LoginScreen() {
-  const { signIn, signUp, signingIn, error } = useAuth();
-  const [mode, setMode] = useState('login');
+  const { signIn, signingIn, error } = useAuth();
   const [username, setUsername] = useState('张宝琦');
   const [password, setPassword] = useState('');
-  const [displayName, setDisplayName] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [focusField, setFocusField] = useState(null);
 
-  const fade = useRef(new Animated.Value(0)).current;
-  const rise = useRef(new Animated.Value(26)).current;
-  const orbA = useRef(new Animated.Value(0)).current;
-  const orbB = useRef(new Animated.Value(0)).current;
-  const pulse = useRef(new Animated.Value(0)).current;
-  const draw = useRef(new Animated.Value(0)).current;
+  const [showConnection, setShowConnection] = useState(false);
+  const [server, setServer] = useState(getServerHost);
+  const [connection, setConnection] = useState(null);
+  const [checking, setChecking] = useState(false);
 
-  const isRegister = mode === 'register';
+  async function connect() {
+    if (checking) return;
+    setChecking(true);
+    setConnection(null);
+    try {
+      await saveServerHost(server);
+      setServer(getServerHost());
+      setConnection({ text: 'Data service and Node-RED connected.' });
+    } catch (error) {
+      setConnection({ text: error.message, failed: true });
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  const reduced = useReducedMotion();
+  const progress = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    Animated.parallel([
-      Animated.timing(fade, { toValue: 1, duration: 620, useNativeDriver: true }),
-      Animated.timing(rise, {
-        toValue: 0,
-        duration: 620,
-        delay: 90,
-        easing: Easing.out(Easing.cubic),
-        useNativeDriver: true,
-      }),
-      Animated.timing(draw, { toValue: 1, duration: 1100, delay: 220, useNativeDriver: true }),
-    ]).start();
+    if (reduced) { progress.setValue(1); return undefined; }
+    progress.setValue(0);
+    const entrance = Animated.timing(progress, {
+      toValue: 1, duration: 240, easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web', isInteraction: false,
+    });
+    entrance.start();
+    return () => entrance.stop();
+  }, [progress, reduced]);
 
-    const loop = (value, duration) =>
-      Animated.loop(
-        Animated.sequence([
-          Animated.timing(value, {
-            toValue: 1,
-            duration,
-            easing: Easing.inOut(Easing.quad),
-            useNativeDriver: true,
-          }),
-          Animated.timing(value, {
-            toValue: 0,
-            duration,
-            easing: Easing.inOut(Easing.quad),
-            useNativeDriver: true,
-          }),
-        ])
-      );
-    loop(orbA, 5200).start();
-    loop(orbB, 6800).start();
-    loop(pulse, 1600).start();
-  }, [fade, rise, draw, orbA, orbB, pulse]);
+  const appearance = {
+    opacity: progress.interpolate({ inputRange: [0, 1], outputRange: [0.82, 1] }),
+    transform: [{ translateY: progress.interpolate({ inputRange: [0, 1], outputRange: [8, 0] }) }],
+  };
 
   const submit = () => {
-    if (signingIn) return;
-    if (isRegister) signUp(username.trim(), password, displayName.trim());
-    else signIn(username.trim(), password);
-  };
-
-  const orbATransform = {
-    transform: [
-      { translateY: orbA.interpolate({ inputRange: [0, 1], outputRange: [-18, 22] }) },
-      { translateX: orbA.interpolate({ inputRange: [0, 1], outputRange: [-10, 14] }) },
-    ],
-  };
-  const orbBTransform = {
-    transform: [
-      { translateY: orbB.interpolate({ inputRange: [0, 1], outputRange: [16, -20] }) },
-      { translateX: orbB.interpolate({ inputRange: [0, 1], outputRange: [12, -16] }) },
-    ],
+    if (signingIn || checking) return;
+    signIn(username.trim(), password);
   };
 
   return (
-    <View style={styles.root}>
-      <View style={styles.bgTop} />
-
-      <Animated.View style={[styles.orb, styles.orbA, orbATransform]} />
-      <Animated.View style={[styles.orb, styles.orbB, orbBTransform]} />
-      <View style={[styles.orb, styles.orbC]} />
-
+    <AuroraBackground>
       <SafeAreaView style={styles.safe}>
         <KeyboardAvoidingView
           style={styles.flex}
@@ -145,87 +89,18 @@ export default function LoginScreen() {
             showsVerticalScrollIndicator={false}
           >
             <Animated.View
-              style={[styles.brand, { opacity: fade, transform: [{ translateY: rise }] }]}
+              style={[styles.brand, appearance]}
             >
               <View style={styles.mark}>
-                <Ionicons name="flash" size={22} color={colors.onPrimary} />
+                <Ionicons name="flash" size={25} color={colors.primary} />
               </View>
-              <Text style={styles.brandName}>PowerInsight</Text>
-              <Text style={styles.brandSub}>
-                Shaanxi power market · monitoring and price forecast
-              </Text>
+              <Text style={styles.brandName}>Power<Text style={styles.brandAccent}>Insight</Text></Text>
             </Animated.View>
 
             <Animated.View
-              style={[styles.card, { opacity: fade, transform: [{ translateY: rise }] }]}
+              style={[styles.card, appearance]}
             >
-              <View style={styles.badgeRow}>
-                <Animated.View
-                  style={[
-                    styles.dot,
-                    {
-                      opacity: pulse.interpolate({ inputRange: [0, 1], outputRange: [0.35, 1] }),
-                      transform: [
-                        {
-                          scale: pulse.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0.85, 1.15],
-                          }),
-                        },
-                      ],
-                    },
-                  ]}
-                />
-                <Text style={styles.badgeText}>Local snapshot · 37 nodes · 2,557 days</Text>
-              </View>
-
-              <Svg width={CHART_W} height={CHART_H} style={styles.chart}>
-                <Defs>
-                  <LinearGradient id="fill" x1="0" y1="0" x2="0" y2="1">
-                    <Stop offset="0" stopColor={colors.primary} stopOpacity="0.22" />
-                    <Stop offset="1" stopColor={colors.primary} stopOpacity="0" />
-                  </LinearGradient>
-                </Defs>
-                <Path d={AREA} fill="url(#fill)" />
-                <Path
-                  d={LINE}
-                  fill="none"
-                  stroke={colors.primary}
-                  strokeWidth={2}
-                  strokeLinecap="round"
-                  strokeDasharray={900}
-                  strokeDashoffset={draw.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [900, 0],
-                  })}
-                />
-                <Circle
-                  cx={CHART_W - 46}
-                  cy={CHART_H - 30}
-                  r={3.6}
-                  fill={colors.card}
-                  stroke={colors.accent}
-                  strokeWidth={2}
-                />
-              </Svg>
-
-              <View style={styles.tabs}>
-                {[
-                  { key: 'login', label: 'Sign in' },
-                  { key: 'register', label: 'Register' },
-                ].map((t) => (
-                  <Pressable
-                    key={t.key}
-                    onPress={() => setMode(t.key)}
-                    style={[styles.tab, mode === t.key && styles.tabOn]}
-                  >
-                    <Text style={[styles.tabText, mode === t.key && styles.tabTextOn]}>
-                      {t.label}
-                    </Text>
-                  </Pressable>
-                ))}
-              </View>
-
+              <Text accessibilityRole="header" style={styles.formTitle}>Sign in</Text>
               <Text style={styles.label}>Username</Text>
               <View style={[styles.inputWrap, focusField === 'username' && styles.inputWrapOn]}>
                 <Ionicons name="person-outline" size={17} color={colors.muted} />
@@ -233,6 +108,7 @@ export default function LoginScreen() {
                   style={styles.input}
                   value={username}
                   onChangeText={setUsername}
+                  autoComplete="username"
                   autoCapitalize="none"
                   autoCorrect={false}
                   placeholder="Enter your username"
@@ -242,26 +118,8 @@ export default function LoginScreen() {
                 />
               </View>
 
-              {isRegister ? (
-                <>
-                  <Text style={[styles.label, { marginTop: spacing.md }]}>Display name</Text>
-                  <View style={[styles.inputWrap, focusField === 'display' && styles.inputWrapOn]}>
-                    <Ionicons name="id-card-outline" size={17} color={colors.muted} />
-                    <TextInput
-                      style={styles.input}
-                      value={displayName}
-                      onChangeText={setDisplayName}
-                      placeholder="Name shown during the demo (optional)"
-                      placeholderTextColor={colors.muted}
-                      onFocus={() => setFocusField('display')}
-                      onBlur={() => setFocusField(null)}
-                    />
-                  </View>
-                </>
-              ) : null}
-
               <Text style={[styles.label, { marginTop: spacing.md }]}>
-                Password{isRegister ? ' (min 8 characters)' : ''}
+                Password
               </Text>
               <View style={[styles.inputWrap, focusField === 'password' && styles.inputWrapOn]}>
                 <Ionicons name="lock-closed-outline" size={17} color={colors.muted} />
@@ -269,6 +127,7 @@ export default function LoginScreen() {
                   style={styles.input}
                   value={password}
                   onChangeText={setPassword}
+                  autoComplete="current-password"
                   secureTextEntry={!showPassword}
                   placeholder="Enter your password"
                   placeholderTextColor={colors.muted}
@@ -293,95 +152,70 @@ export default function LoginScreen() {
               ) : null}
 
               <Pressable
+                accessibilityRole="button"
                 onPress={submit}
-                disabled={signingIn}
+                disabled={signingIn || checking}
                 style={({ pressed }) => [
                   styles.cta,
-                  pressed && styles.ctaPressed,
+                  pressed && !reduced && styles.ctaPressed,
                   signingIn && styles.ctaBusy,
                 ]}
               >
+                <GlassSurface radius={radiusSm} tinted />
                 <Text style={styles.ctaText}>
-                  {signingIn ? 'Submitting…' : isRegister ? 'Create account' : 'Sign in'}
+                  {signingIn ? 'Submitting…' : 'Sign in'}
                 </Text>
                 <Ionicons name="arrow-forward" size={17} color={colors.onPrimary} />
               </Pressable>
 
-              <Text style={styles.hint}>
-                {isRegister
-                  ? 'New accounts work immediately; sign in as the admin account for admin rights'
-                  : `Data service ${DATA_API_BASE_URL}`}
-              </Text>
-            </Animated.View>
-
-            <Animated.View
-              style={[styles.stats, { opacity: fade, transform: [{ translateY: rise }] }]}
-            >
-              {[
-                { k: '37', v: 'Nodes' },
-                { k: '2,557', v: 'Days' },
-                { k: '24', v: 'APIs' },
-              ].map((s) => (
-                <View key={s.v} style={styles.stat}>
-                  <Text style={styles.statValue}>{s.k}</Text>
-                  <Text style={styles.statLabel}>{s.v}</Text>
+              {Platform.OS === 'android' && (
+                <View style={styles.connection}>
+                  <Pressable accessibilityRole="button" onPress={() => setShowConnection(value => !value)} style={styles.connectionButton}>
+                    <Text style={styles.connectionLink}>Server connection</Text>
+                  </Pressable>
+                  {showConnection && (
+                    <>
+                      <Text style={styles.label}>Computer address</Text>
+                      <View style={styles.inputWrap}>
+                        <TextInput accessibilityLabel="Computer address" style={styles.input} value={server}
+                          editable={!checking} onChangeText={value => { setServer(value); setConnection(null); }}
+                          autoCapitalize="none" autoCorrect={false} keyboardType="url" onSubmitEditing={connect} />
+                      </View>
+                      <Pressable accessibilityRole="button" disabled={checking || signingIn} onPress={connect} style={styles.connectionButton}>
+                        <Text style={styles.connectionLink}>{checking ? 'Checking…' : 'Check and save'}</Text>
+                      </Pressable>
+                      {connection && <Text accessibilityLiveRegion="polite" style={connection.failed ? styles.errorText : styles.connectionLink}>{connection.text}</Text>}
+                    </>
+                  )}
                 </View>
-              ))}
+              )}
             </Animated.View>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
-    </View>
+    </AuroraBackground>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
-  bgTop: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    height: 320,
-    backgroundColor: colors.bgTop,
-  },
   safe: { flex: 1 },
   flex: { flex: 1 },
-  orb: { position: 'absolute', borderRadius: 999 },
-  orbA: {
-    width: 260,
-    height: 260,
-    top: -70,
-    right: -60,
-    backgroundColor: 'rgba(37, 99, 235, 0.16)',
-  },
-  orbB: {
-    width: 220,
-    height: 220,
-    top: 180,
-    left: -80,
-    backgroundColor: 'rgba(245, 158, 11, 0.14)',
-  },
-  orbC: {
-    width: 160,
-    height: 160,
-    bottom: -50,
-    right: -30,
-    backgroundColor: 'rgba(13, 148, 136, 0.1)',
-  },
   scroll: {
     flexGrow: 1,
+    width: '100%',
+    maxWidth: 520,
+    alignSelf: 'center',
     paddingHorizontal: spacing.xl,
     paddingTop: spacing.lg,
     paddingBottom: spacing.xl,
     justifyContent: 'center',
   },
-  brand: { alignItems: 'center', marginBottom: spacing.xl },
+  brand: { alignItems: 'center', marginBottom: spacing.lg },
   mark: {
     width: 46,
     height: 46,
     borderRadius: 15,
-    backgroundColor: colors.primary,
+    backgroundColor: '#ffffffd6',
     alignItems: 'center',
     justifyContent: 'center',
     shadowColor: colors.shadow,
@@ -392,59 +226,26 @@ const styles = StyleSheet.create({
   },
   brandName: {
     marginTop: spacing.md,
-    fontSize: fontSize.h1,
+    fontSize: 36,
     fontWeight: '800',
     color: colors.text,
     letterSpacing: 0.4,
   },
-  brandSub: {
-    marginTop: 6,
-    fontSize: fontSize.small,
-    color: colors.muted,
-    textAlign: 'center',
-  },
+  brandAccent: { color: colors.primary },
+  formTitle: { fontSize: 26, fontWeight: '800', color: colors.text, marginBottom: 18 },
   card: {
-    backgroundColor: colors.card,
-    borderRadius: radius,
-    padding: spacing.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.1,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 14 },
-    elevation: 5,
+    backgroundColor: 'rgba(237,247,255,0.40)', borderRadius: 30,
+    padding: 24, borderWidth: 1, borderColor: '#ffffffeb',
+    ...Platform.select({ web: { backdropFilter: 'blur(20px) saturate(145%)', boxShadow: '0 14px 38px #406aa32a' } }),
   },
-  badgeRow: { flexDirection: 'row', alignItems: 'center' },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.good, marginRight: 7 },
-  badgeText: { fontSize: fontSize.caption, color: colors.muted, letterSpacing: 0.2 },
-  chart: { alignSelf: 'center', marginTop: spacing.md, marginBottom: spacing.sm },
-  tabs: {
-    flexDirection: 'row',
-    backgroundColor: colors.cardAlt,
-    borderRadius: radiusSm,
-    padding: 4,
-    marginBottom: spacing.lg,
-  },
-  tab: { flex: 1, paddingVertical: 9, borderRadius: radiusSm - 2, alignItems: 'center' },
-  tabOn: {
-    backgroundColor: colors.card,
-    shadowColor: colors.shadow,
-    shadowOpacity: 0.12,
-    shadowRadius: 8,
-    shadowOffset: { width: 0, height: 3 },
-    elevation: 2,
-  },
-  tabText: { fontSize: fontSize.body, color: colors.muted, fontWeight: '600' },
-  tabTextOn: { color: colors.primary },
   label: { fontSize: fontSize.small, color: colors.textDim, fontWeight: '600', marginBottom: 6 },
   inputWrap: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 9,
-    backgroundColor: colors.cardAlt,
+    backgroundColor: 'rgba(255,255,255,0.60)',
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "#ffffffcf",
     borderRadius: radiusSm,
     paddingHorizontal: spacing.md,
     height: 48,
@@ -453,11 +254,11 @@ const styles = StyleSheet.create({
     backgroundColor: colors.card,
     borderColor: colors.primary,
     shadowColor: colors.primary,
-    shadowOpacity: 0.18,
-    shadowRadius: 10,
+    shadowOpacity: 0,
+    shadowRadius: 0,
     shadowOffset: { width: 0, height: 0 },
   },
-  input: { flex: 1, fontSize: fontSize.body, color: colors.text, paddingVertical: 0 },
+  input: { flex: 1, fontSize: fontSize.body, color: colors.text, paddingVertical: 0, ...Platform.select({ web: { outlineStyle: 'none' } }) },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -484,25 +285,10 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 8 },
     elevation: 4,
   },
+  connection: { marginTop: 8, gap: 4 },
+  connectionButton: { alignSelf: 'center', justifyContent: 'center', minHeight: 44 },
+  connectionLink: { color: colors.primary, fontWeight: '600', textAlign: 'center' },
   ctaPressed: { transform: [{ scale: 0.985 }], shadowOpacity: 0.2 },
   ctaBusy: { opacity: 0.7 },
   ctaText: { color: colors.onPrimary, fontSize: fontSize.title, fontWeight: '700' },
-  hint: {
-    marginTop: spacing.md,
-    fontSize: fontSize.caption,
-    color: colors.muted,
-    textAlign: 'center',
-  },
-  stats: { flexDirection: 'row', gap: spacing.md, marginTop: spacing.lg },
-  stat: {
-    flex: 1,
-    backgroundColor: colors.card,
-    borderRadius: radiusSm,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: spacing.md,
-    alignItems: 'center',
-  },
-  statValue: { fontSize: fontSize.title, fontWeight: '800', color: colors.primary },
-  statLabel: { marginTop: 2, fontSize: fontSize.caption, color: colors.muted },
 });

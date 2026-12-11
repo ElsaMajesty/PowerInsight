@@ -2,26 +2,41 @@
   "expo": {
     "name": "PowerInsight",
     "slug": "powerinsight",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "orientation": "portrait",
     "scheme": "powerinsight",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0B1220",
-    "assetBundlePatterns": ["**/*"],
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F4F7FC",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
     "splash": {
       "resizeMode": "contain",
-      "backgroundColor": "#0B1220"
+      "backgroundColor": "#F4F7FC"
     },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.elsamajesty.powerinsight"
     },
+    "androidNavigationBar": {
+      "backgroundColor": "#F4F7FC",
+      "barStyle": "dark-content"
+    },
     "android": {
       "package": "com.elsamajesty.powerinsight",
-      "softwareKeyboardLayoutMode": "pan"
+      "softwareKeyboardLayoutMode": "pan",
+      "versionCode": 12,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#F4F7FC"
+      }
     },
     "web": {
       "bundler": "metro"
-    }
+    },
+    "icon": "./assets/icon.png",
+    "plugins": [
+      "./plugins/withLanHttp"
+    ]
   }
 }
